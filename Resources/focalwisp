@@ -1,0 +1,79 @@
+#!/bin/sh
+set -u
+
+focalwisp_script=$0
+while [ -L "$focalwisp_script" ]; do
+    focalwisp_link=$(/usr/bin/readlink "$focalwisp_script") || exit 1
+    case "$focalwisp_link" in
+        /*) focalwisp_script=$focalwisp_link ;;
+        *) focalwisp_script=$(/usr/bin/dirname "$focalwisp_script")/$focalwisp_link ;;
+    esac
+done
+focalwisp_resources=$(CDPATH= cd -- "$(/usr/bin/dirname "$focalwisp_script")" && pwd -P) || exit 1
+focalwisp_python=
+
+usable_python() {
+    case "$1" in /*) ;; *) return 1 ;; esac
+    [ -x "$1" ] || return 1
+    # Avoid launching Apple's developer-tools installer from a GUI or hook.
+    if [ "$1" = /usr/bin/python3 ]; then
+        /usr/bin/xcode-select -p >/dev/null 2>&1 || return 1
+    fi
+    "$1" -B -E -s -S -c 'import sys, sqlite3; sys.exit(sys.version_info < (3, 9))' </dev/null >/dev/null 2>&1 &
+    focalwisp_probe_pid=$!
+    focalwisp_probe_attempt=0
+    while kill -0 "$focalwisp_probe_pid" 2>/dev/null; do
+        if [ "$focalwisp_probe_attempt" -ge 40 ]; then
+            kill -KILL "$focalwisp_probe_pid" 2>/dev/null || true
+            wait "$focalwisp_probe_pid" 2>/dev/null || true
+            return 1
+        fi
+        /bin/sleep 0.05
+        focalwisp_probe_attempt=$((focalwisp_probe_attempt + 1))
+    done
+    wait "$focalwisp_probe_pid" 2>/dev/null
+}
+
+if [ -n "${FOCALWISP_PYTHON:-}" ]; then
+    if usable_python "$FOCALWISP_PYTHON"; then
+        focalwisp_python=$FOCALWISP_PYTHON
+    fi
+else
+    for focalwisp_candidate in \
+        /opt/homebrew/bin/python3 /usr/local/bin/python3 \
+        /opt/homebrew/opt/python@*/libexec/bin/python3 \
+        /usr/local/opt/python@*/libexec/bin/python3 \
+        "$(command -v python3 2>/dev/null || true)" /usr/bin/python3; do
+        if usable_python "$focalwisp_candidate"; then
+            focalwisp_python=$focalwisp_candidate
+            break
+        fi
+    done
+fi
+
+# Missing or broken runtimes must not interrupt the host agent's hook flow.
+if [ "${1:-}" = hook ]; then
+    if [ -n "$focalwisp_python" ]; then
+        "$focalwisp_python" -B -E -s -S "$focalwisp_resources/bridge.py" "$@" >/dev/null 2>&1 || true
+    fi
+    if [ "${2:-}" = Antigravity ]; then
+        printf '{}\n'
+    fi
+    exit 0
+fi
+
+if [ -z "$focalwisp_python" ]; then
+    printf '%s\n' 'focalwisp-python-unavailable: Python 3.9+ with sqlite3 is required. Run: brew install python' >&2
+    exit 127
+fi
+
+case "${1:-}" in
+    python-info)
+        exec "$focalwisp_python" -B -E -s -S -c 'import json, sys; print(json.dumps({"path": sys.executable, "version": sys.version.split()[0]}))'
+        ;;
+    focus-terminal)
+        shift
+        exec "$focalwisp_python" -B -E -s -S "$focalwisp_resources/terminals.py" "$@"
+        ;;
+    *) exec "$focalwisp_python" -B -E -s -S "$focalwisp_resources/bridge.py" "$@" ;;
+esac

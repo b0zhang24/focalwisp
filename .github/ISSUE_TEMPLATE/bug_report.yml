@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report a bug in FocalWisp
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the issue.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open FocalWisp
+        2. Run a session in ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version & chip
+      placeholder: "e.g. macOS 15.4, Apple Silicon (M3)"
+    validations:
+      required: true
+
+  - type: input
+    id: clients
+    attributes:
+      label: AI client & terminal
+      placeholder: "e.g. Claude Code / Codex / Antigravity in cmux / iTerm2 / Ghostty"
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or logs (optional)
+      description: Paste screenshots or sanitized output from `/bin/sh /Applications/FocalWisp.app/Contents/Resources/focalwisp snapshot`.
+    validations:
+      required: false

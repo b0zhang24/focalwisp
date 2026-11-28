@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+if [ "$(git symbolic-ref --quiet --short HEAD || true)" = main ]; then
+    echo '请切换到开发分支提交。' >&2
+    exit 1
+fi
+
+docs_paths=$(git ls-files --cached -- ':(glob)**/docs/**')
+if [ -n "$docs_paths" ]; then
+    echo 'FocalWisp 的 docs/ 仅限本地使用，请先从暂存区移除以下文件。' >&2
+    printf '%s\n' "$docs_paths" >&2
+    exit 1
+fi

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+while read -r source_ref source_oid target_ref target_oid; do
+    if [ "$source_ref" = refs/heads/main ] || [ "$target_ref" = refs/heads/main ]; then
+        echo 'FocalWisp 禁止直接推送 main。' >&2
+        exit 1
+    fi
+done

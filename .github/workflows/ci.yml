@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test-and-build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Python test suite (collectors, runtime, terminals, localization)
+        run: /usr/bin/python3 -B -m unittest discover -s Tests -v
+
+      - name: Run Swift unit tests
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          tmp="$(mktemp -d /tmp/focalwisp-ci-tests.XXXXXX)"
+          trap 'rm -rf "$tmp"' EXIT
+          swiftc Sources/OrbPlacement.swift Tests/OrbPlacementTests.swift -o "$tmp/orb" && "$tmp/orb"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/WindowResize.swift Tests/WindowResizeTests.swift -o "$tmp/resize" && "$tmp/resize"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Tests/CompletionTrackerTests.swift -o "$tmp/completion" && "$tmp/completion"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Tests/SessionPresentationTests.swift -o "$tmp/presentation" && "$tmp/presentation"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/OrbMotion.swift Tests/OrbMotionTests.swift -o "$tmp/motion" && "$tmp/motion"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Sources/TerminalNavigation.swift Tests/TerminalTargetTests.swift -o "$tmp/terminal" && "$tmp/terminal"
+
+      - name: Build Universal 2 app (default)
+        run: |
+          ./scripts/build.sh
+          lipo -archs build/FocalWisp.app/Contents/MacOS/FocalWisp
+          codesign --verify --deep --strict build/FocalWisp.app
+
+      - name: Verify frosted fallback build (no Liquid Glass)
+        run: |
+          FOCALWISP_DISABLE_LIQUID_GLASS=1 FOCALWISP_BUILD_DIR="$PWD/build-frosted" ./scripts/build.sh
+          lipo -archs build-frosted/FocalWisp.app/Contents/MacOS/FocalWisp
+          codesign --verify --deep --strict build-frosted/FocalWisp.app

@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-dmg:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify tag matches Info.plist version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          plist_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          if [ "$tag_version" != "$plist_version" ]; then
+            echo "Tag version ($tag_version) does not match Info.plist ($plist_version)" >&2
+            exit 1
+          fi
+
+      - name: Run Python and Swift unit tests
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -B -m unittest discover -s Tests -v
+          arch="$(uname -m)"
+          tmp="$(mktemp -d /tmp/focalwisp-release-tests.XXXXXX)"
+          trap 'rm -rf "$tmp"' EXIT
+          swiftc Sources/OrbPlacement.swift Tests/OrbPlacementTests.swift -o "$tmp/orb" && "$tmp/orb"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/WindowResize.swift Tests/WindowResizeTests.swift -o "$tmp/resize" && "$tmp/resize"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Tests/CompletionTrackerTests.swift -o "$tmp/completion" && "$tmp/completion"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Tests/SessionPresentationTests.swift -o "$tmp/presentation" && "$tmp/presentation"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/OrbMotion.swift Tests/OrbMotionTests.swift -o "$tmp/motion" && "$tmp/motion"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Sources/TerminalNavigation.swift Tests/TerminalTargetTests.swift -o "$tmp/terminal" && "$tmp/terminal"
+
+      - name: Build Universal 2 DMG
+        env:
+          FOCALWISP_SKIP_DMG_LAYOUT: "1"
+        run: |
+          ./scripts/package-dmg.sh
+          ls -lh dist/
+          cat dist/FocalWisp-*.dmg.sha256
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha="$(cat dist/FocalWisp-*.dmg.sha256)"
+          gh release create "${GITHUB_REF_NAME}" dist/FocalWisp-*.dmg dist/FocalWisp-*.dmg.sha256 \
+            --title "FocalWisp ${GITHUB_REF_NAME}" \
+            --generate-notes
+          echo "Release checksum: $sha"
