@@ -20,6 +20,7 @@ import uuid
 
 import agent_hooks
 import agent_sessions
+from session_cache import RECENT_SECONDS, release_unused, snapshot_cache
 from discovery import add_sessions, controlling_tty, hook_owner
 from terminals import terminal_route
 
@@ -693,11 +694,13 @@ def item(ident, agent, project, title, state, detail, target, updated, since, hi
 
 def stored(db, now):
     pending_rows = db.execute(
-        "SELECT * FROM sessions WHERE state IN ('input','approval') ORDER BY updated DESC"
+        """SELECT * FROM sessions WHERE state IN ('input','approval') OR
+           (state IN ('unknown','running') AND updated<=? AND json_extract(target,'$.owner') IS NOT NULL)
+           ORDER BY updated DESC""", (now - RECENT_SECONDS,)
     ).fetchall()
     recent_rows = db.execute(
         "SELECT * FROM sessions WHERE state NOT IN ('closed','input','approval') AND updated>? ORDER BY updated DESC LIMIT 250",
-        (now - 86400 * 2,),
+        (now - RECENT_SECONDS,),
     ).fetchall()
     rows = pending_rows + recent_rows
     result = {}
@@ -837,7 +840,7 @@ class TranscriptReader:
             self.history = self.history[-12:]
 
 
-@functools.lru_cache(maxsize=80)
+@snapshot_cache(80)
 def transcript_reader(path):
     return TranscriptReader()
 
@@ -876,7 +879,7 @@ def desktop(result, now):
             """SELECT id,rollout_path,title,cwd,updated_at FROM threads
             WHERE archived=0 AND source='vscode' AND originator IN ('Codex Desktop','codex_work_desktop')
             AND updated_at>? ORDER BY updated_at DESC LIMIT 28""",
-            (int(now - 2 * 86400),),
+            (int(now - RECENT_SECONDS),),
         ).fetchall()
     for sid, path, title, cwd, updated in rows:
         if not UUID.fullmatch(sid):
@@ -1066,7 +1069,7 @@ class AntigravityTranscriptReader:
             self.history = self.history[-12:]
 
 
-@functools.lru_cache(maxsize=80)
+@snapshot_cache(80)
 def antigravity_transcript_reader(path):
     return AntigravityTranscriptReader()
 
@@ -1082,7 +1085,7 @@ def antigravity_status(raw, step_count=0):
 
 
 def antigravity_desktop(result, now):
-    cutoff = now - 2 * 86400
+    cutoff = now - RECENT_SECONDS
     roots = [
         (GEMINI / "antigravity", False),
         (GEMINI / "antigravity-ide", False),
@@ -1090,6 +1093,23 @@ def antigravity_desktop(result, now):
     ]
     candidates = {}
     subagents = set()
+    source_ids = {ident.split("/", 1)[1] for ident in result if ident.startswith("Antigravity/")}
+    transcripts = {}
+    for root, _ in roots:
+        logs = {}
+        for path in (root / "brain").glob("*/.system_generated/logs/transcript.jsonl"):
+            sid = path.parents[2].name
+            if not UUID.fullmatch(sid):
+                continue
+            try:
+                modified = path.stat().st_mtime
+            except OSError:
+                continue
+            if modified >= cutoff:
+                logs[sid] = (path, modified)
+        transcripts[root] = logs
+        source_ids.update(logs)
+
     for root, root_is_cli in roots:
         if not root.is_dir():
             continue
@@ -1117,6 +1137,14 @@ def antigravity_desktop(result, now):
                     rows = db.execute(
                         f"SELECT {select} FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT 60"
                     ).fetchall()
+                    # Hooks and transcripts can outlive the recent index window that identifies their parent.
+                    missing = sorted(source_ids.difference(row[0] for row in rows))
+                    for offset in range(0, len(missing), 500):
+                        ids = missing[offset : offset + 500]
+                        marks = ",".join("?" for _ in ids)
+                        rows.extend(db.execute(
+                            f"SELECT {select} FROM conversation_summaries WHERE conversation_id IN ({marks})", ids
+                        ))
                     for row in rows:
                         (
                             sid,
@@ -1185,39 +1213,29 @@ def antigravity_desktop(result, now):
                                 entry["cwd"] = cwd
                             if not entry["transcript"] and has_transcript:
                                 entry["transcript"] = str(tpath)
-        brain = root / "brain"
-        if brain.is_dir():
-            for child in brain.iterdir():
-                sid = child.name
-                if not UUID.fullmatch(sid) or sid in subagents or not child.is_dir():
-                    continue
-                tpath = child / ".system_generated" / "logs" / "transcript.jsonl"
-                try:
-                    info = tpath.stat()
-                except OSError:
-                    continue
-                if info.st_mtime < cutoff:
-                    continue
-                if sid not in candidates:
-                    candidates[sid] = dict(
-                        rank=(1, 0, 0 if root_is_cli else 1, info.st_mtime),
-                        db_title="",
-                        cwd="",
-                        db_state="unknown",
-                        db_detail="近期本地对话",
-                        db_mod=info.st_mtime,
-                        user_ts=0,
-                        is_cli=root_is_cli,
-                        transcript=str(tpath),
-                    )
-                elif not candidates[sid]["transcript"]:
-                    candidates[sid]["transcript"] = str(tpath)
+        for sid, (tpath, modified) in transcripts[root].items():
+            if sid not in candidates:
+                candidates[sid] = dict(
+                    rank=(1, 0, 0 if root_is_cli else 1, modified),
+                    db_title="",
+                    cwd="",
+                    db_state="unknown",
+                    db_detail="近期本地对话",
+                    db_mod=modified,
+                    user_ts=0,
+                    is_cli=root_is_cli,
+                    transcript=str(tpath),
+                )
+            elif not candidates[sid]["transcript"]:
+                candidates[sid]["transcript"] = str(tpath)
+
+    for sid in subagents:
+        result.pop("Antigravity/" + sid, None)
+        candidates.pop(sid, None)
 
     for sid, info in sorted(
         candidates.items(), key=lambda pair: pair[1]["db_mod"], reverse=True
     )[:28]:
-        if sid in subagents:
-            continue
         t_status, t_detail, t_since, history, latest_prompt = (
             "unknown",
             "近期本地对话",
@@ -1289,6 +1307,7 @@ def antigravity_desktop(result, now):
             since,
             history,
         )
+    return {"Antigravity/" + sid for sid in subagents}
 
 
 def cmux_bin():
@@ -1390,6 +1409,9 @@ def track(agent, command, child_umask=-1):
 def snapshot(db):
     now = time.time()
     sessions = stored(db, now)
+    excluded = set()
+    stale_hooks = {ident: row for ident, row in sessions.items()
+                   if row["state"] == "running" and now - row["updated"] > 1800}
     issues = []
     sources = [(desktop, "Codex App"), (antigravity_desktop, "Antigravity")]
     for label, reader in agent_sessions.READERS:
@@ -1397,24 +1419,47 @@ def snapshot(db):
     sources.append((cmux_notifications, "cmux"))
     for fn, label in sources:
         try:
-            fn(sessions, now)
+            excluded.update(fn(sessions, now) or ())
         except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error, subprocess.SubprocessError) as e:
             issues.append(label + " · " + str(e)[:150])
     try:
         add_sessions(sessions, item, route)
     except (OSError, subprocess.SubprocessError) as e:
         issues.append("终端发现 · " + str(e)[:120])
+    for ident, row in stale_hooks.items():
+        if sessions.get(ident) is row and row["state"] == "running" and not row.get("hasLiveProcess"):
+            row.update(state="unknown", detail="最近 30 分钟没有新的活动记录")
+    for ident, row in list(sessions.items()):
+        if row["state"] == "unknown" and not row.get("hasLiveProcess") and row["updated"] <= now - RECENT_SECONDS:
+            del sessions[ident]
+    release_unused()
     return dict(
         sessions=sorted(
             sessions.values(),
             key=lambda s: (s["state"] not in ("approval", "input"), -s["updated"]),
         ),
+        excludedSessionIDs=sorted(excluded),
         claude=configured("Claude Code"),
         codex=configured("Codex"),
         antigravity=configured("Antigravity"),
         connections={agent: configured(agent) for agent in (*agent_hooks.EVENTS, *agent_hooks.EXTENSIONS)},
         issues=issues,
     )
+
+
+def prune_storage(db, sessions, now):
+    keep = {s["id"] for s in sessions if s.get("hasLiveProcess") or s["state"] in ("running", "approval", "input")}
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        rows = db.execute("SELECT id FROM sessions WHERE updated<? AND state NOT IN ('input','approval')",
+                          (now - 7 * 86400,))
+        while True:
+            batch = rows.fetchmany(250)
+            if not batch:
+                break
+            expired = [row for row in batch if row[0] not in keep]
+            db.executemany("DELETE FROM activity WHERE session=?", expired)
+            db.executemany("DELETE FROM sessions WHERE id=?", expired)
 
 
 def main():
@@ -1457,21 +1502,19 @@ def main():
         return track(args.agent, args.command, child_umask=inherited_umask)
     else:
         with contextlib.closing(database()) as db:
-            db.execute(
-                "DELETE FROM activity WHERE session IN (SELECT id FROM sessions WHERE updated<? AND state NOT IN ('input','approval'))",
-                (time.time() - 86400 * 7,),
-            )
-            db.execute(
-                "DELETE FROM sessions WHERE updated<? AND state NOT IN ('input','approval')",
-                (time.time() - 86400 * 7,),
-            )
-            db.commit()
-            prev = None
+            previous_digest = None
+            next_cleanup = 0
             while True:
-                msg = json.dumps(snapshot(db), ensure_ascii=False, separators=(",", ":"))
-                if msg != prev:
+                frame = snapshot(db)
+                if time.monotonic() >= next_cleanup:
+                    prune_storage(db, frame["sessions"], time.time())
+                    next_cleanup = time.monotonic() + 3600
+                msg = json.dumps(frame, ensure_ascii=False, separators=(",", ":"))
+                digest = hashlib.sha256(msg.encode()).digest()
+                if digest != previous_digest:
                     print(msg, flush=True)
-                    prev = msg
+                    previous_digest = digest
+                del frame, msg
                 if args.action == "snapshot":
                     break
                 time.sleep(5)

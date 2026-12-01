@@ -29,4 +29,4 @@ source scripts/swift-options.sh "$test_dir/cache"
 xcrun swiftc "${focalwisp_swift_options[@]}" -target "$(uname -m)-apple-macos$focalwisp_minimum" \
     Sources/[A-Z]*.swift "$test_dir/Controller.swift" Tests/WindowLifecycleTests.swift \
     -o "$app/Contents/MacOS/FocalWispWindowTests"
-"$app/Contents/MacOS/FocalWispWindowTests"
+FOCALWISP_DATA_DIR="$test_dir/state" "$app/Contents/MacOS/FocalWispWindowTests"

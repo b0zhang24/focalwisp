@@ -133,10 +133,12 @@ struct SessionList: View {
   var table = false
   var wide = false
   var searching = false
+  var archiveScope: UnreadArchive.Scope? = .init()
   let select: (Session) -> Void
   let jump: (Session) -> Void
   @Environment(\.colorScheme) private var colorScheme
   @State private var viewedExpanded = false
+  @State private var olderPage: Int?
   private let viewedLimit = 10
 
   var body: some View {
@@ -226,6 +228,10 @@ struct SessionList: View {
               }
             }
           }
+          if bucket == .unread, let scope = archiveScope {
+            let count = store.archivedCount(scope)
+            if count > 0 { archiveRows(count: count, scope: scope) }
+          }
         }
       }.padding(.vertical, 6)
         .padding(.leading, table ? 16 : 2)
@@ -236,6 +242,48 @@ struct SessionList: View {
           }
         }
     }
+  }
+
+  @ViewBuilder private func archiveRows(count: Int, scope: UnreadArchive.Scope) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Button {
+          olderPage = olderPage == nil ? 0 : nil
+        } label: {
+          Label(L10n.format("更早的未读 · %d", count),
+                systemImage: olderPage == nil ? "chevron.right" : "chevron.down")
+        }
+        Spacer()
+        Button(L10n.text("本组已读")) { store.markArchivedViewed(scope) }
+      }.font(.callout).buttonStyle(.plain).foregroundStyle(Palette.link)
+      if let olderPage {
+        let size = UnreadArchive.pageSize
+        let last = (count - 1) / size
+        let index = min(olderPage, last)
+        ForEach(store.archivedPage(index * size, scope: scope)) { session in
+          Group {
+            if table {
+              SessionTableRow(session: session, projectName: session.projectName, selected: selected == session.id,
+                              unread: true, wide: wide, select: { select(session) }, jump: { jump(session) })
+            } else {
+              SessionRow(session: session, projectName: session.projectName, preview: true,
+                         unreadCompletion: true) { jump(session) }
+            }
+          }.contextMenu { Button(L10n.text("标记已查看")) { store.markViewed(session) } }
+        }
+        if last > 0 {
+          HStack {
+            Button(L10n.text("上一页")) { self.olderPage = index - 1 }.disabled(index == 0)
+            Spacer()
+            Text("\(index + 1) / \(last + 1)").monospacedDigit()
+            Spacer()
+            Button(L10n.text("下一页")) { self.olderPage = index + 1 }.disabled(index == last)
+          }.font(.caption).buttonStyle(.plain)
+        }
+      }
+    }.padding(.horizontal, 10).windowDragExcluded()
+      .onChange(of: scope) { _, _ in olderPage = nil }
+      .onDisappear { olderPage = nil }
   }
 }
 
@@ -252,6 +300,7 @@ struct DismissedSessionsNotice: View {
         .windowDragExcluded()
     }.font(.system(size: 11))
   }
+
 }
 
 struct SessionTableRow: View {

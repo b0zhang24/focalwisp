@@ -265,7 +265,7 @@ struct QuickPanel: View {
   var moved: (CGRect) -> Void = { _ in }
   @Environment(\.colorScheme) private var colorScheme
   @State private var selectedAgent: String?
-  private var agents: [String] { Array(Set(store.sessions.map(\.agentGroup))).sorted() }
+  private var agents: [String] { store.agentGroups }
   private var visibleSessions: [Session] {
     store.sessions.filter { selectedAgent == nil || $0.agentGroup == selectedAgent }
   }
@@ -315,7 +315,7 @@ struct QuickPanel: View {
       }
       Rectangle().fill(dividerColor).frame(height: 1)
       VStack(spacing: 10) {
-        if store.sessions.isEmpty {
+        if store.sessions.isEmpty && store.archivedCount(.init(agent: selectedAgent)) == 0 {
           Spacer(minLength: 0)
           Empty(
             symbol: "dot.radiowaves.left.and.right",
@@ -327,7 +327,7 @@ struct QuickPanel: View {
               : L10n.text("连接 CLI 后，任务进度和待办会出现在这里。"))
           Spacer(minLength: 0)
         } else {
-          SessionList(store: store, sessions: visibleSessions, select: { _ in }, jump: jump)
+          SessionList(store: store, sessions: visibleSessions, archiveScope: .init(agent: selectedAgent), select: { _ in }, jump: jump)
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity).windowDragExcluded()
       Rectangle().fill(dividerColor).frame(height: 1)
@@ -487,7 +487,7 @@ struct Dashboard: View {
   @State private var agent: String?
   @State private var showsDetails = false
 
-  private var agents: [String] { Array(Set(store.sessions.map(\.agentGroup))).sorted() }
+  private var agents: [String] { store.agentGroups }
   private var scoped: [Session] {
     store.sessions.filter { session in
       (agent == nil || agent == session.agentGroup)
@@ -499,7 +499,8 @@ struct Dashboard: View {
   private var filtered: [Session] {
     scoped.filter { filter == nil || store.bucket(for: $0) == filter }
   }
-  private var current: Session? { store.sessions.first { $0.id == store.selected } }
+  private var archiveScope: UnreadArchive.Scope { .init(agent: agent, search: search) }
+  private var current: Session? { store.selectedSession }
 
   var body: some View {
     GeometryReader { geometry in
@@ -546,11 +547,11 @@ struct Dashboard: View {
         }.font(.system(size: 13)).padding(.horizontal, 24).padding(.bottom, 12)
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 7) {
-            filterButton(nil, title: L10n.text("全部"), count: scoped.count)
+            filterButton(nil, title: L10n.text("全部"), count: scoped.count + store.archivedCount(archiveScope))
             ForEach(SessionBucket.allCases) { bucket in
               filterButton(
                 bucket, title: bucket == .unread ? L10n.text("未查看") : bucket.title,
-                count: scoped.filter { store.bucket(for: $0) == bucket }.count)
+                count: scoped.filter { store.bucket(for: $0) == bucket }.count + (bucket == .unread ? store.archivedCount(archiveScope) : 0))
             }
           }.padding(.horizontal, 24).padding(.bottom, 13)
         }
@@ -558,12 +559,13 @@ struct Dashboard: View {
         HStack(spacing: 0) {
           GeometryReader { listGeometry in
             VStack(spacing: 0) {
-              if !filtered.isEmpty {
+              if !filtered.isEmpty || ((filter == nil || filter == .unread) && store.archivedCount(archiveScope) > 0) {
                 SessionList(
                   store: store, sessions: filtered,
                   selected: showsDetails ? store.selected : nil, table: true,
                   wide: listGeometry.size.width >= 850,
                   searching: !search.isEmpty || filter == .viewed,
+                  archiveScope: filter == nil || filter == .unread ? archiveScope : nil,
                   select: { session in
                     store.selected = session.id
                     showsDetails = true

@@ -11,7 +11,7 @@ export default async function focalwisp({ client, directory }) {
     const id = p.sessionID || p.info?.id
     if (!id) return
     if (type === "session.created" || type === "session.updated") {
-      roots.set(id, !p.info.parentID)
+      if (active.has(id)) roots.set(id, !p.info.parentID)
       return
     }
     if (type === "session.deleted") {
@@ -42,6 +42,10 @@ export default async function focalwisp({ client, directory }) {
     }
     if (roots.get(id)) report("OpenCode", id, directory, action, prompts.get(id), p.requestID || p.id || "",
       process.argv.some(arg => arg === "serve" || arg === "web"))
+    if (action === "done") {
+      roots.delete(id)
+      prompts.delete(id)
+    }
   }
   return {
     "chat.message": ({ sessionID }, output) => {

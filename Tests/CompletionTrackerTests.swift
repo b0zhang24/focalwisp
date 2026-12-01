@@ -3,6 +3,7 @@ import Foundation
 @main
 struct CompletionTrackerTests {
   @MainActor static func main() async throws {
+    try testHistoryRetention()
     testPreferenceMigration()
     testBulkAcknowledgement()
     let domain = "focalwisp-tests-\(UUID().uuidString)"
@@ -43,7 +44,7 @@ struct CompletionTrackerTests {
     feed([a])
     precondition(store.unreadCompletions == 2 && store.sessions.count == 3, "采集暂时缺失不能丢失未读任务")
 
-    let reloaded = Store(defaults: defaults)
+    let reloaded = Store(defaults: defaults, now: 300)
     precondition(reloaded.unreadCompletions == 2, "重启仍应显示尚未逐条确认的任务")
     reloaded.accept(Feed(sessions: [a, b, cDone], claude: false, codex: false, issues: []))
     precondition(!reloaded.isCompletionUnread(a) && reloaded.isCompletionUnread(b))
@@ -98,6 +99,82 @@ struct CompletionTrackerTests {
     try await testAntigravityAcknowledgement()
     try await testColdStart()
     print("逐条确认、多任务计数、跳转失败、竞态和重启恢复回归通过")
+  }
+
+  @MainActor private static func testHistoryRetention() throws {
+    let domain = "focalwisp-retention-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: domain)!
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(domain)
+    let url = folder.appendingPathComponent("history.sqlite3")
+    defer {
+      defaults.removePersistentDomain(forName: domain)
+      try? FileManager.default.removeItem(at: folder)
+    }
+    let start = 1_000_000.0
+    var store: Store? = Store(defaults: defaults, now: start, archiveURL: url)
+    let wasReleased = { [weak store] in store == nil }
+    let stamp = start + 5
+    let read = session("read", .done, stamp)
+    let disconnected = session("disconnected", .unknown, stamp)
+    var live = session("live", .unknown, stamp)
+    live.hasLiveProcess = true
+    let waiting = session("waiting", .approval, stamp)
+    let running = session("running", .running, stamp)
+    let active = [running, waiting, live]
+    func feed(_ s: Store, _ rows: [Session], _ now: Double) {
+      s.accept(Feed(sessions: rows, claude: false, codex: false, issues: []), at: now)
+    }
+    let total = 1200
+    var unread = (0..<total).map { session("cold-\($0)", .done, stamp) }
+    feed(store!, unread + [read, disconnected] + active, stamp)
+    store!.markViewed(read)
+    store!.advanceRetention(to: stamp + Store.recentLifetime - 1)
+    precondition(store!.sessions.contains(read) && store!.sessions.contains(disconnected))
+    store!.advanceRetention(to: stamp + Store.recentLifetime)
+    precondition(!store!.sessions.contains(read) && !store!.sessions.contains(disconnected))
+    precondition(active.allSatisfy(store!.sessions.contains))
+    precondition(store!.unreadCompletions == total && store!.archivedUnreadCount == 0)
+    let week = stamp + Store.unreadLifetime
+    store!.advanceRetention(to: week - 1)
+    precondition(store!.archivedUnreadCount == 0)
+    store!.advanceRetention(to: week)
+    unread.removeAll()
+    precondition(store!.archivedUnreadCount == total && store!.unreadCompletions == total)
+    precondition(Set(store!.sessions.map(\.id)) == Set(active.map(\.id)))
+    let saved = try JSONDecoder().decode(CompletionTracker.self, from: defaults.data(forKey: "completionTracking")!)
+    precondition(saved.pending.isEmpty)
+    precondition(Set(defaults.stringArray(forKey: "sessionDisplayOrder")!) == Set(active.map(\.id)))
+    let first = store!.archivedPage(0, scope: .init())
+    let second = store!.archivedPage(UnreadArchive.pageSize, scope: .init())
+    precondition(first.count == UnreadArchive.pageSize && Set(first.map(\.id)).isDisjoint(with: second.map(\.id)))
+    store = nil
+    precondition(wasReleased())
+    let restored = Store(defaults: defaults, now: week, archiveURL: url)
+    precondition(restored.sessions.isEmpty && restored.archivedUnreadCount == total)
+    feed(restored, [read, disconnected, first[0]], week)
+    precondition(restored.sessions.isEmpty && restored.unreadCompletions == total)
+    let resumed = session(first[0].id, .running, week + 1)
+    feed(restored, [resumed], week + 1)
+    precondition(restored.sessions == [resumed] && restored.archivedUnreadCount == total - 1)
+    feed(restored, [first[0]], week + 1)
+    precondition(restored.archivedUnreadCount == total - 1 && restored.sessions.isEmpty)
+    let next = session(resumed.id, .done, week + 2)
+    feed(restored, [next], week + 2)
+    restored.markViewed(first[0])
+    precondition(restored.isCompletionUnread(next))
+    let scope = UnreadArchive.Scope(agent: "Test", search: "cold-11")
+    let matches = restored.archivedCount(scope)
+    precondition(matches > 0 && matches < total - 1)
+    restored.markArchivedViewed(scope)
+    precondition(restored.archivedCount(scope) == 0 && restored.isCompletionUnread(next))
+    restored.markAllCompletedViewed()
+    precondition(restored.archivedUnreadCount == 0 && restored.unreadCompletions == 0)
+    feed(restored, first + second + [next], week + 3)
+    precondition(restored.unreadCompletions == 0)
+    let later = session("read", .done, week + 4)
+    feed(restored, [later], week + 4)
+    precondition(restored.isCompletionUnread(later))
+    print("72 小时回收、7 天磁盘归档、分页、单独及批量确认、重启与旧轮次重放回归通过")
   }
 
   @MainActor private static func testBulkAcknowledgement() {
@@ -174,7 +251,7 @@ struct CompletionTrackerTests {
     try await store.reveal(first) { _ in feed([next, second]) }
     precondition(store.isCompletionUnread(next), "旧一轮的点击不能确认新一轮完成")
     try await store.reveal(next) { _ in }
-    let restored = Store(defaults: defaults)
+    let restored = Store(defaults: defaults, now: 300)
     restored.accept(Feed(sessions: [next, second], claude: false, codex: false, issues: []))
     precondition(restored.unreadCompletions == 1 && restored.bucket(for: next) == .viewed)
     restored.accept(Feed(sessions: [], claude: false, codex: false, issues: []))

@@ -107,7 +107,7 @@ This removes only FocalWisp's hook entries while preserving all other client hoo
 | :--- | :--- | :--- |
 | **Claude Code** | Click **Connect** in *Manage Connections* (merges into `~/.claude/settings.json`) | Live approval, reply-needed, running, and completion events; clears unread after precise terminal pane focus |
 | **Codex CLI** | Click **Connect** in *Manage Connections* (merges into `~/.codex/hooks.json`) | Live lifecycle hooks; confirm any client trust prompt in Codex if shown |
-| **Codex App** | Automatic (zero config) | Read-only discovery of up to 28 recent local chats (past 2 days) with incremental transcript parsing; opens exact chats via `codex://threads/<id>` |
+| **Codex App** | Automatic (zero config) | Read-only discovery of up to 28 recent local chats (past 72 hours) with incremental transcript parsing; opens exact chats via `codex://threads/<id>` |
 | **Antigravity App** | Automatic (zero config), plus optional one-click hooks in *Manage Connections* (`~/.gemini/config/hooks.json`) | Read-only local index & incremental transcript parsing (excluding subagents); hooks write only an isolated `"focalwisp"` block while preserving existing tool blocks. Clicking opens the app and marks viewed (also supports right-click **Mark as viewed**) |
 | **Pi** | Connect in *Manage Connections* | The local extension reports runs and settled turns (Pi 0.80.4+). Pi 0.84.4+ also reports when an extension dialog needs input. |
 | **OpenCode** | Automatic V1 SQLite discovery, plus **Connect** for live events | V1 and V2 plugins report running, completion, permission requests and questions. Reconnect after switching major versions. A shared server does not identify the originating terminal pane. |
@@ -139,6 +139,8 @@ Terminals require no separate setup—once a CLI client is connected, FocalWisp 
 | **Warp** | Activates the app window; retains unread badge until manually marked viewed via context menu |
 
 > Unread completion badges clear only when precise session focus succeeds (or when opening Antigravity App). Sessions running inside `tmux`, `screen`, `zellij`, or SSH focus the enclosing terminal app rather than nested multiplexer panes.
+
+Viewed turns leave the list 72 hours after completion. Unknown sessions expire after 72 hours without activity when their process is gone. Unread completions older than 7 days are stored locally in SQLite. Expand Older unread to read 20 at a time or mark the group as read.
 
 ---
 

@@ -52,7 +52,8 @@ struct MenuBarPanel: View {
         VStack(spacing: 9) {
           Image(systemName: store.loaded ? "checkmark.circle" : "dot.radiowaves.left.and.right")
             .font(.system(size: 27, weight: .light)).foregroundStyle(secondary)
-          Text(store.loaded ? L10n.text("暂时没有待关注的会话") : L10n.text("正在连接本机"))
+          Text(store.archivedUnreadCount > 0 ? L10n.format("更早的未读 · %d", store.archivedUnreadCount)
+            : (store.loaded ? L10n.text("暂时没有待关注的会话") : L10n.text("正在连接本机")))
             .font(.system(size: 12)).foregroundStyle(secondary)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {

@@ -81,7 +81,7 @@ struct SessionPresentationTests {
     precondition(feed(store, withNew) == ["c", "b", "a"], "已有会话恢复进行中时保留相对顺序")
     precondition(feed(store, [task("a", .running, 400), task("c", .running, 0)]) == ["c", "a"])
     precondition(feed(store, withNew) == ["c", "b", "a"], "采集暂时缺失不能被当作新增会话")
-    let restarted = Store(defaults: defaults)
+    let restarted = Store(defaults: defaults, now: 300)
     precondition(feed(restarted, withNew) == ["c", "b", "a"], "重启后保留已有顺序")
     precondition(feed(restarted, withNew + [task("d", .running, 1), task("e", .running, 2)]) == ["e", "d", "c", "b", "a"])
     print("进行中稳定排序、新增置顶、筛选、状态切换、采集恢复和重启回归通过")
@@ -106,7 +106,7 @@ struct SessionPresentationTests {
     feed(store, all)
     precondition(!store.sessions.contains { $0.id == first.id }, "下一轮采集不能恢复已移除的未知会话")
 
-    let restored = Store(defaults: defaults)
+    let restored = Store(defaults: defaults, now: 300)
     feed(restored, [])
     feed(restored, all)
     precondition(restored.dismissedUnknownCount == 1, "重启或采集暂时缺失不能丢失移除记录")
@@ -162,6 +162,12 @@ struct SessionPresentationTests {
     let restored = Store(defaults: defaults, now: 200)
     feed(restored, [done])
     precondition(restored.isCompletionUnread(done))
+    let child = task("Antigravity/child", .done, 115)
+    feed(restored, [child])
+    precondition(restored.unreadCompletions == 2)
+    restored.accept(Feed(sessions: [], claude: false, codex: false, excludedSessionIDs: [child.id], issues: []))
+    let reopened = Store(defaults: defaults, now: 201)
+    precondition(reopened.unreadCompletions == 1 && reopened.isCompletionUnread(done))
   }
 
   private static func task(_ id: String, _ phase: Phase, _ stamp: Double) -> Session {

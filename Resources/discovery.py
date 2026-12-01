@@ -1,4 +1,4 @@
-import functools
+from session_cache import snapshot_cache
 import os
 from pathlib import Path
 import re
@@ -31,7 +31,7 @@ def controlling_tty():
         return ""
 
 
-@functools.lru_cache(maxsize=128)
+@snapshot_cache(128)
 def directory(pid, started):
     try:
         data = subprocess.run(
@@ -181,8 +181,12 @@ def add_sessions(result, item, route):
         if pid and (
             not process or (target.get("owner_started") and process[2] != target["owner_started"])
         ):
-            del result[ident]
+            s["target"] = route("unknown")
+            if s["state"] in ("running", "input", "approval"):
+                s.update(state="unknown", detail="状态待确认")
             continue
+        if process:
+            s["hasLiveProcess"] = True
         tty = target.get("tty", "")
         if not tty and not pid and target["kind"] == "unknown" and s["agent"] in desktop_apps:
             target.update(route(desktop_apps[s["agent"]]))
@@ -204,6 +208,7 @@ def add_sessions(result, item, route):
         elif host in ("terminalApp", "ghosttyApp", "weztermApp", "kittyApp"):
             native = route(host)
         if key in bound:
+            bound[key]["hasLiveProcess"] = True
             target = bound[key]["target"]
             if native and target["kind"] == "unknown":
                 target.update(native)
@@ -226,3 +231,4 @@ def add_sessions(result, item, route):
             else "已发现终端进程，尚未收到这个会话的状态事件。"
         )
         result[ident] = item(ident, agent, cwd, title, "unknown", detail, target, stamp, stamp, [])
+        result[ident]["hasLiveProcess"] = True

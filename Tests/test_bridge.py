@@ -448,6 +448,39 @@ class SessionTests(unittest.TestCase):
         )
         self.assertEqual(proc.stdout.strip(), "{}")
 
+    def test_history_window_live_process_and_hourly_storage_pruning(self):
+        now = time.time()
+        for sid, state, age, target in [
+            ("stale", "running", 70 * 3600, b.EMPTY),
+            ("expired", "unknown", 73 * 3600, b.EMPTY),
+            ("live", "unknown", 8 * 86400, dict(b.EMPTY, owner="18", owner_started="start")),
+            ("waiting", "approval", 8 * 86400, b.EMPTY),
+            ("old", "done", 8 * 86400, b.EMPTY),
+        ]:
+            b.record(self.db, "Test", sid, "/project", target, (state, state, "test"), stamp=now - age)
+        with patch.object(d, "inspect_processes", return_value={"18": ("1", "", "start", "/agent")}), \
+             patch.object(b, "desktop"), patch.object(b, "antigravity_desktop", return_value=set()), \
+             patch.object(b, "cmux_notifications"), patch.object(b.agent_sessions, "READERS", ()):
+            rows = {s["id"]: s for s in b.snapshot(self.db)["sessions"]}
+        self.assertEqual(rows["Test/stale"]["state"], "unknown")
+        self.assertNotIn("Test/expired", rows)
+        self.assertTrue(rows["Test/live"]["hasLiveProcess"])
+        self.assertEqual(rows["Test/waiting"]["state"], "approval")
+        b.prune_storage(self.db, list(rows.values()), now)
+        remaining = {r[0] for r in self.db.execute("SELECT id FROM sessions")}
+        self.assertNotIn("Test/old", remaining)
+        self.assertTrue({"Test/live", "Test/waiting"} <= remaining)
+        self.assertFalse(self.db.execute("SELECT 1 FROM activity WHERE session='Test/old'").fetchone())
+
+    def test_transcript_readers_release_unobserved_paths(self):
+        import weakref
+        readers = [weakref.ref(b.transcript_reader(str(i))) for i in range(240)]
+        self.assertLessEqual(sum(ref() is not None for ref in readers), 80)
+        b.release_unused()
+        keep = b.transcript_reader("239")
+        b.release_unused()
+        self.assertEqual([ref() for ref in readers if ref() is not None], [keep])
+
     def test_antigravity_desktop_db_transcript_and_dedup(self):
         root = b.GEMINI / "antigravity"
         sid = "9966a560-9385-470e-a6da-3c40cedbf9d6"
@@ -528,10 +561,28 @@ class SessionTests(unittest.TestCase):
                 ],
             }
         )
-        result = {}
-        b.antigravity_desktop(result, time.time())
+        log_child = "11111111-2222-3333-4444-000000000001"
+        other_log = b.GEMINI / "antigravity-cli/brain" / log_child / ".system_generated/logs/transcript.jsonl"
+        other_log.parent.mkdir(parents=True)
+        other_log.write_text(tpath.read_text())
+        with contextlib.closing(sqlite3.connect(root / "conversation_summaries.db")) as index:
+            older = time.strftime("%Y-%m-%d %H:%M:%S+00:00", time.gmtime(time.time() - 4 * 3600))
+            index.execute("UPDATE conversation_summaries SET last_modified_time=? WHERE conversation_id=?", (older, sub_sid))
+            index.execute("INSERT INTO conversation_summaries(conversation_id,nesting_depth,last_modified_time) "
+                          "VALUES(?,1,?)", (log_child, older))
+            index.executemany("INSERT INTO conversation_summaries(conversation_id,last_modified_time) VALUES(?,?)",
+                              [(f"00000000-0000-4000-8000-{n:012x}", now_iso) for n in range(60)])
+            index.commit()
+        b.record(self.db, "Antigravity", sub_sid, "/project", b.route("antigravity", sub_sid),
+                 ("running", "started", ""), stamp=time.time() - 4 * 3600)
+        result = b.stored(self.db, time.time())
+        self.assertIn("Antigravity/" + sub_sid, result)
+        excluded = b.antigravity_desktop(result, time.time())
+        self.assertEqual(excluded, {"Antigravity/" + sub_sid, "Antigravity/" + log_child})
         self.assertIn("Antigravity/" + sid, result)
         self.assertNotIn("Antigravity/" + sub_sid, result)
+        self.assertIn("Antigravity/" + sub_sid, b.stored(self.db, time.time()))
+        self.assertNotIn("Antigravity/" + log_child, result)
         row = result["Antigravity/" + sid]
         self.assertEqual(row["state"], "input")
         self.assertEqual(row["detail"], "选择方案 A 还是 B？")

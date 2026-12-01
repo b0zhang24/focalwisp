@@ -38,8 +38,13 @@ export default Plugin.define({
             roots.set(id, { root: !info.parentID, cwd: info.location?.directory || info.directory || event.location?.directory || "" })
           }
           const { root, cwd } = roots.get(id)
-          if (root) report("OpenCode", id, cwd, actions[event.type], prompts.get(id),
+          const action = actions[event.type]
+          if (root) report("OpenCode", id, cwd, action, prompts.get(id),
             data.requestID || data.formID || data.id || data.request?.id || data.form?.id || "", true)
+          if (action === "done") {
+            roots.delete(id)
+            prompts.delete(id)
+          }
         } catch {}
       }
     })().catch(() => {})

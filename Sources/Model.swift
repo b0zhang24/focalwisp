@@ -97,6 +97,7 @@ struct Session: Codable, Identifiable, Equatable {
   let target: Target
   let updated, since: Double
   let history: [Activity]
+  var hasLiveProcess: Bool? = nil
   var localizedDetail: String { L10n.generated(detail) }
   var localizedTitle: String {
     if id.hasPrefix("process/") && agent == "Antigravity" && title == "Antigravity 工作区" {
@@ -146,14 +147,17 @@ enum SessionBucket: Int, CaseIterable, Identifiable {
 
 struct Feed: Codable {
   let sessions: [Session]
+  let excludedSessionIDs: Set<String>
   let claude, codex, antigravity: Bool
   let connections: [String: Bool]
   let issues: [String]
 
   init(
-    sessions: [Session], claude: Bool, codex: Bool, antigravity: Bool = false, connections: [String: Bool] = [:], issues: [String]
+    sessions: [Session], claude: Bool, codex: Bool, antigravity: Bool = false, connections: [String: Bool] = [:],
+    excludedSessionIDs: Set<String> = [], issues: [String]
   ) {
     self.sessions = sessions
+    self.excludedSessionIDs = excludedSessionIDs
     self.connections = connections
     self.claude = claude
     self.codex = codex
@@ -163,6 +167,7 @@ struct Feed: Codable {
 
   init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    excludedSessionIDs = try container.decodeIfPresent(Set<String>.self, forKey: .excludedSessionIDs) ?? []
     connections = try container.decodeIfPresent([String: Bool].self, forKey: .connections) ?? [:]
     sessions = try container.decode([Session].self, forKey: .sessions)
     claude = try container.decode(Bool.self, forKey: .claude)
@@ -285,6 +290,17 @@ enum Bridge {
   @Published var selected: String?
   private var process: Process?
   private var stopping = false
+  static let recentLifetime: Double = 72 * 3600
+  static let unreadLifetime: Double = 7 * 86400
+  private let archive: UnreadArchive
+  @Published private(set) var archivedUnreadCount = 0
+  private var retentionNow: Double
+  private var retentionTimer: Timer?
+  deinit {
+    retentionTimer?.invalidate()
+    if process?.isRunning == true { process?.terminate() }
+  }
+  private var orderActivity: [String: Double]
   private var completions: CompletionTracker
   private var observedSessions: [Session] = []
   private var dismissedUnknownIDs: Set<String>
@@ -297,8 +313,18 @@ enum Bridge {
   private static let sessionOrderKey = "sessionDisplayOrder"
   private static let trackingStartedAtKey = "sessionTrackingStartedAt"
 
-  init(defaults: UserDefaults = .standard, now: Double = Date().timeIntervalSince1970) {
+  convenience init() {
+    let folder = ProcessInfo.processInfo.environment["FOCALWISP_DATA_DIR"]
+      ?? NSHomeDirectory() + "/Library/Application Support/FocalWisp"
+    let root = URL(fileURLWithPath: folder, isDirectory: true)
+    self.init(defaults: .standard, archiveURL: root.appendingPathComponent("unread-history.sqlite3"))
+  }
+
+  init(defaults: UserDefaults, now: Double = Date().timeIntervalSince1970, archiveURL: URL? = nil) {
     self.defaults = defaults
+    retentionNow = now
+    archive = UnreadArchive(url: archiveURL)
+    orderActivity = defaults.dictionary(forKey: "sessionOrderActivity") as? [String: Double] ?? [:]
     completions = defaults.data(forKey: Self.completionsKey).flatMap {
       try? JSONDecoder().decode(CompletionTracker.self, from: $0)
     } ?? CompletionTracker()
@@ -309,6 +335,10 @@ enum Bridge {
     let historyKey = "additionalAgentHistoryStartedAt"
     additionalHistoryStartedAt = defaults.object(forKey: historyKey) as? Double ?? now
     defaults.set(additionalHistoryStartedAt, forKey: historyKey)
+    do { archivedUnreadCount = try archive.count() } catch { issue = error.localizedDescription }
+    let previous = completions
+    maintainArchive(excluding: [], active: [])
+    if completions != previous { saveCompletions() }
     sessions = completions.includingPending(in: [])
   }
 
@@ -319,9 +349,12 @@ enum Bridge {
   }
   var waiting: Int { sessions.filter { $0.state.waiting }.count }
   var activeCount: Int { sessions.filter { $0.state == .running || $0.state.waiting }.count }
-  var unreadCompletions: Int { completions.count }
+  var unreadCompletions: Int { completions.count + archivedUnreadCount }
   func isCompletionUnread(_ session: Session) -> Bool {
-    session.state == .done && completions.pending[session.id]?.since == session.since
+    guard session.state == .done else { return false }
+    if completions.isPending(session) { return true }
+    guard archivedUnreadCount > 0, session.since <= retentionNow - Self.unreadLifetime else { return false }
+    return (try? archive.pendingSince(session.id)) == session.since
   }
   var runningCount: Int { sessions.filter { $0.state == .running }.count }
   var menuBarSessions: [Session] {
@@ -348,7 +381,9 @@ enum Bridge {
     sessions = completions.includingPending(in: observedSessions).filter {
       $0.state != .unknown || !dismissedUnknownIDs.contains($0.id)
     }
-    if !sessions.contains(where: { $0.id == selected }) { selected = sessions.first?.id }
+    if let selected, sessions.contains(where: { $0.id == selected }) { return }
+    if let selected, archivedUnreadCount > 0, (try? archive.pendingSince(selected)) != nil { return }
+    selected = sessions.first?.id
   }
   var orbDescription: String {
     L10n.format("等待处理 %d，完成未查看 %d，进行中 %d", waiting, unreadCompletions, runningCount)
@@ -378,6 +413,12 @@ enum Bridge {
   }
   func watch() {
     guard !stopping, process == nil else { return }
+    if retentionTimer == nil {
+      retentionTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        Task { @MainActor [weak self] in self?.advanceRetention(to: Date().timeIntervalSince1970) }
+      }
+      retentionTimer?.tolerance = 5
+    }
     let p = Process()
     let output = Pipe()
     let errors = Pipe()
@@ -389,9 +430,9 @@ enum Bridge {
     do { try p.run() } catch {
       process = nil
       issue = error.localizedDescription
-      Task {
+      Task { [weak self] in
         try? await Task.sleep(nanoseconds: 5_000_000_000)
-        watch()
+        self?.watch()
       }
       return
     }
@@ -400,7 +441,7 @@ enum Bridge {
         for try await line in output.fileHandleForReading.bytes.lines {
           guard !line.isEmpty else { continue }
           let frame = try JSONDecoder().decode(Feed.self, from: Data(line.utf8))
-          await self?.accept(frame)
+          await self?.accept(frame, at: Date().timeIntervalSince1970)
         }
       } catch { await self?.failed(error.localizedDescription) }
       if p.isRunning { p.terminate() }
@@ -410,58 +451,145 @@ enum Bridge {
       await self?.disconnected(Bridge.diagnostic(diagnostic))
     }
   }
-  func accept(_ frame: Feed) {
+  func advanceRetention(to now: Double) {
+    retentionNow = now
+    apply(observedSessions, excluding: [])
+  }
+
+  private func maintainArchive(excluding excluded: Set<String>, active: [Session]) {
+    let older = completions.pending.values.filter { $0.since <= retentionNow - Self.unreadLifetime }
+    var remove: [String: Double] = [:]
+    if archivedUnreadCount > 0 {
+      for s in active where s.state != .unknown {
+        remove[s.id] = s.state == .done ? s.since.nextDown : max(s.since, s.updated)
+      }
+    }
+    do {
+      let cutoff = retentionNow - Self.recentLifetime
+      try archive.reconcile(older: older, removeThrough: remove, excluded: archivedUnreadCount > 0 ? excluded : [],
+                            receipts: completions.expiredReceipts(through: cutoff))
+      completions.pruneViewed(through: cutoff)
+      completions.releaseArchived(older)
+      if !older.isEmpty || archivedUnreadCount > 0 { archivedUnreadCount = try archive.count() }
+    } catch { issue = error.localizedDescription }
+  }
+
+  private func apply(_ incoming: [Session], excluding excluded: Set<String>) {
+    let cutoff = retentionNow - Self.recentLifetime
     let known = Set(sessionOrder).union(completions.pending.keys)
-    // Keep the first-use boundary across polls and restarts, including delayed source discovery.
-    let tracked = frame.sessions.filter { session in
+    let tracked = incoming.filter { s in
+      guard !excluded.contains(s.id) else { return false }
+      if s.state == .unknown {
+        if s.hasLiveProcess != true && s.updated <= cutoff { return false }
+        if archivedUnreadCount > 0, (try? archive.pendingSince(s.id)) != nil { return false }
+      }
+      if s.state == .done && s.since <= cutoff && !completions.isPending(s) {
+        if completions.wasViewed(s) { return false }
+        do { if try archive.recordedThrough(s.id) >= s.since { return false } }
+        catch { issue = error.localizedDescription; return false }
+      }
       let baseline: Double
-      switch session.agent {
+      switch s.agent {
       case "OpenCode", "T3 Code", "Cline", "DeepSeek Harness": baseline = additionalHistoryStartedAt
       default: baseline = trackingStartedAt
       }
-      return known.contains(session.id) || session.state == .running || session.since >= baseline
-    }
-    let orderedIDs = Set(sessionOrder)
-    let added = tracked.filter { !orderedIDs.contains($0.id) }.sorted {
-      if $0.updated != $1.updated { return $0.updated > $1.updated }
-      return $0.id < $1.id
-    }.map(\.id)
-    if !added.isEmpty {
-      sessionOrder.insert(contentsOf: added, at: 0)
-      defaults.set(sessionOrder, forKey: Self.sessionOrderKey)
-    }
-    observedSessions = tracked
-    let dismissedBefore = dismissedUnknownIDs
-    dismissedUnknownIDs.subtract(tracked.filter { $0.state != .unknown }.map(\.id))
-    if dismissedBefore != dismissedUnknownIDs {
-      defaults.set(dismissedUnknownIDs.sorted(), forKey: Self.dismissedUnknownKey)
+      return known.contains(s.id) || s.state == .running || s.since >= baseline
     }
     let previous = completions
-    completions.observe(tracked)
-    if previous != completions { saveCompletions() }
+    completions.observe(tracked, excluding: excluded)
+    maintainArchive(excluding: excluded, active: tracked)
+    if completions != previous { saveCompletions() }
+    observedSessions = tracked.filter { $0.state != .done || $0.since > cutoff || completions.isPending($0) }
+
+    var activity = orderActivity.filter { $0.value > cutoff && !excluded.contains($0.key) }
+    let currentIDs = Set(observedSessions.map(\.id))
+    for s in observedSessions {
+      let stamp = s.state == .done ? s.since : s.updated
+      if stamp > cutoff { activity[s.id] = stamp }
+      else if s.state != .done && (s.hasLiveProcess == true || s.state == .running || s.state.waiting) {
+        activity[s.id] = floor(retentionNow / 3600) * 3600
+      }
+    }
+    let retained = Set(activity.keys).union(currentIDs)
+    let orderedIDs = Set(sessionOrder)
+    let added = observedSessions.filter { !orderedIDs.contains($0.id) }.sorted {
+      $0.updated == $1.updated ? $0.id < $1.id : $0.updated > $1.updated
+    }.map(\.id)
+    let order = added + sessionOrder.filter { retained.contains($0) }
+    if order != sessionOrder {
+      sessionOrder = order
+      defaults.set(order, forKey: Self.sessionOrderKey)
+    }
+    if activity != orderActivity {
+      orderActivity = activity
+      defaults.set(activity, forKey: "sessionOrderActivity")
+    }
+    let dismissed = dismissedUnknownIDs.intersection(retained)
+      .subtracting(observedSessions.filter { $0.state != .unknown }.map(\.id))
+    if dismissed != dismissedUnknownIDs {
+      dismissedUnknownIDs = dismissed
+      defaults.set(dismissed.sorted(), forKey: Self.dismissedUnknownKey)
+    }
     updateVisibleSessions()
+  }
+
+  func accept(_ frame: Feed, at now: Double? = nil) {
+    if let now { retentionNow = now }
+    issue = frame.issues.joined(separator: " · ")
+    apply(frame.sessions, excluding: frame.excludedSessionIDs)
     loaded = true
     connections = frame.connections.merging(["Claude Code": frame.claude, "Codex": frame.codex,
                                              "Antigravity": frame.antigravity]) { _, value in value }
     claude = frame.claude
     codex = frame.codex
     antigravity = frame.antigravity
-    issue = frame.issues.joined(separator: " · ")
   }
   func markViewed(_ session: Session) {
     guard session.state == .done else { return }
+    if archivedUnreadCount > 0 {
+      do {
+        try archive.reconcile(older: [], removeThrough: [session.id: session.since], excluded: [],
+                              receipts: session.since <= retentionNow - Self.recentLifetime ? [session.id: session.since] : [:])
+        archivedUnreadCount = try archive.count()
+      } catch { issue = error.localizedDescription; return }
+    }
     objectWillChange.send()
     completions.markViewed(session)
     saveCompletions()
-    updateVisibleSessions()
+    apply(observedSessions, excluding: [])
   }
+
   func markAllCompletedViewed() {
-    let completed = Array(completions.pending.values)
-    guard !completed.isEmpty else { return }
+    if archivedUnreadCount > 0 { markArchivedViewed(.init()) }
+    guard !completions.pending.isEmpty else { return }
     objectWillChange.send()
-    for session in completed { completions.markViewed(session) }
+    for session in completions.pending.values { completions.markViewed(session) }
     saveCompletions()
-    updateVisibleSessions()
+    apply(observedSessions, excluding: [])
+  }
+
+  func markArchivedViewed(_ scope: UnreadArchive.Scope) {
+    do {
+      try archive.clear(scope)
+      archivedUnreadCount = try archive.count()
+      updateVisibleSessions()
+    } catch { issue = error.localizedDescription }
+  }
+  func archivedCount(_ scope: UnreadArchive.Scope) -> Int {
+    guard archivedUnreadCount > 0 else { return 0 }
+    return scope == .init() ? archivedUnreadCount : (try? archive.count(scope)) ?? 0
+  }
+  func archivedPage(_ offset: Int, scope: UnreadArchive.Scope) -> [Session] {
+    (try? archive.page(offset, scope: scope)) ?? []
+  }
+  var agentGroups: [String] {
+    let older = archivedUnreadCount > 0 ? (try? archive.groups()) ?? [] : []
+    return Set(sessions.map(\.agentGroup)).union(older).sorted()
+  }
+  var selectedSession: Session? {
+    guard let selected else { return nil }
+    if let s = sessions.first(where: { $0.id == selected }) { return s }
+    return archivedUnreadCount > 0 ? try? archive.find(selected) : nil
   }
   func reveal(_ session: Session, using open: (Target) async throws -> Void) async throws {
     try await open(session.target)
@@ -473,13 +601,15 @@ enum Bridge {
     process = nil
     guard !stopping else { return }
     issue = diagnostic.isEmpty ? "会话采集暂时中断，正在重新连接…" : diagnostic
-    Task {
+    Task { [weak self] in
       try? await Task.sleep(nanoseconds: 3_000_000_000)
-      watch()
+      self?.watch()
     }
   }
   func stop() {
     stopping = true
+    retentionTimer?.invalidate()
+    retentionTimer = nil
     if process?.isRunning == true { process?.terminate() }
   }
   func connect(_ agent: String) { changeHooks(agent, remove: false) }

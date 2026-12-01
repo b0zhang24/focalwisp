@@ -239,7 +239,7 @@ class AgentCoverageTests(unittest.TestCase):
                     """
                 elif file == "opencode.js":
                     scenario = """
-                    const h = await plugin({directory:"/project",client:{session:{get:async()=>({data:{}})}}})
+                    const h = await plugin({directory:"/project",client:{session:{get:async({path})=>({data:{parentID:path.id==='child'?'s':undefined}})}}})
                     h["chat.message"]({sessionID:"s"},{parts:[{type:"text",text:"ask"}]})
                     for (const [type, properties] of [
                       ["session.status",{status:{type:"busy"}}],["question.asked",{id:"q"}],

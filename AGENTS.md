@@ -51,7 +51,7 @@ FocalWisp 是一款原生 macOS（macOS 14.0+，Universal 2 `arm64` + `x86_64`�
 | 来源 | 采集方式 | 目标路由与已读确认 |
 | :--- | :--- | :--- |
 | **Claude Code** | `~/.claude/settings.json` 生命周期 Hooks（`bridge.py connect "Claude Code"`） | `cmux` / `iterm` / `warp`；精确定位时跳转自动标已查看 |
-| **Codex CLI / App** | `~/.codex/hooks.json` + 只读 `~/.codex/state_*.sqlite` 与增量 `TranscriptReader`（近 2 天最多 28 条） | `codex://threads/<uuid>` 或终端分屏；跳转自动标已查看 |
+| **Codex CLI / App** | `~/.codex/hooks.json` + 只读 `~/.codex/state_*.sqlite` 与增量 `TranscriptReader`（近 72 小时最多 28 条） | `codex://threads/<uuid>` 或终端分屏；跳转自动标已查看 |
 | **Antigravity App / CLI** | 只读 `~/.gemini/antigravity{,-ide,-cli}/conversation_summaries.db` + 增量 `AntigravityTranscriptReader`（过滤子 Agent）+ `~/.gemini/config/hooks.json` 独立 `"focalwisp"` 块（保留 `cmux` 等已有块） | App 激活 `com.google.antigravity` 并标已查看，亦支持右键「标记已查看」；已有真实会话时隐藏通用「Antigravity 工作区」占位项 |
 | **cmux** | AppleScript 聚焦 + 可选 `cmux list-notifications`（socket 允许外部访问时） | `cmux` / `cmuxNotice`；通知不触发待审批角标 |
 | **iTerm2 / Terminal / Ghostty / WezTerm / kitty / Warp** | 终端环境变量或 `discovery.py` 进程/TTY 巡检；支持 `bridge.py run <Agent> <cmd...>` 包裹登记 | 精确定位终端跳转成功后标已查看；`warp` 或仅切换未抬升窗口不自动标已查看 |

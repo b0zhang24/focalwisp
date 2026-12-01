@@ -172,3 +172,7 @@
 "一键已读" = "Mark all as read";
 "将所有来源的已完成会话标记为已查看，清空未查看计数。" = "Mark completed sessions from all sources as viewed and clear the unread count.";
 "Codex App、Antigravity、OpenCode、T3 Code、Cline 和 DeepSeek Harness 支持本地会话发现。Aider 可通过 focalwisp run 启动。" = "Local session discovery supports Codex App, Antigravity, OpenCode, T3 Code, Cline, and DeepSeek Harness. Start Aider with focalwisp run.";
+"更早的未读 · %d" = "Older unread · %d";
+"本组已读" = "Mark group as read";
+"上一页" = "Previous page";
+"下一页" = "Next page";

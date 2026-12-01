@@ -1,6 +1,6 @@
 import contextlib
 import datetime
-import functools
+from session_cache import RECENT_SECONDS, snapshot_cache
 import json
 import os
 from pathlib import Path
@@ -10,7 +10,6 @@ import sqlite3
 from zstd_reader import open_log
 
 
-DAY = 86400
 MAX_LOG = 64 * 1024 * 1024
 
 
@@ -32,7 +31,7 @@ def recent(paths, now):
             stat = path.stat()
         except OSError:
             continue
-        if stat.st_mtime >= now - 2 * DAY:
+        if stat.st_mtime >= now - RECENT_SECONDS:
             entries.append((stat.st_mtime_ns, path, stat.st_size, stat.st_ino))
     return sorted(entries, reverse=True)[:28]
 
@@ -76,7 +75,7 @@ def aider_has_notifier(command, env, home):
                for p in paths)
 
 
-@functools.lru_cache(maxsize=40)
+@snapshot_cache(40)
 def dsh_log(path, modified, size, inode):
     sid = cwd = title = ""
     state, since = "unknown", 0
@@ -171,7 +170,7 @@ def dsh(home, result, now, item, names, prompt):
         raise read_error
 
 
-@functools.lru_cache(maxsize=40)
+@snapshot_cache(40)
 def cline_log(path, modified, size, inode):
     if size > 16 * 1024 * 1024:
         return None
@@ -224,7 +223,7 @@ def cline(home, result, now, item, names, prompt):
                     if row.get("is_subagent") or row.get("parent_session_id"):
                         continue
                     updated = max(timestamp(row.get(clock)), timestamp(row.get("ended_at")))
-                    if updated < now - 2 * DAY:
+                    if updated < now - RECENT_SECONDS:
                         continue
                     status = {"running": "running", "waiting_for_approval": "approval", "waiting_for_input": "input",
                               "completed": "done", "failed": "done", "cancelled": "done"}.get(row.get("status"), "unknown")
@@ -266,7 +265,7 @@ def opencode(home, result, now, item, names, prompt):
             return
         for row in db.execute("""SELECT id, directory, title, time_updated FROM session
                 WHERE parent_id IS NULL AND time_archived IS NULL AND time_updated > ?
-                ORDER BY time_updated DESC LIMIT 28""", (int(1000*(now-2*DAY)),)):
+                ORDER BY time_updated DESC LIMIT 28""", (int(1000*(now-RECENT_SECONDS)),)):
             sid, cwd, title, updated = row
             query = """SELECT id, json_extract(data,'$.role'), json_extract(data,'$.finish'),
                        json_extract(data,'$.time.completed') FROM message
@@ -394,7 +393,7 @@ def t3(home, result, now, item, names, prompt):
                     if msg:
                         title = prompt(msg[0]) or title
             updated = max(updated, since)
-            if updated < now - 2*DAY:
+            if updated < now - RECENT_SECONDS:
                 continue
             target = {"kind": "t3Thread" if v2 and env else "t3App", "value": sid, "workspace": env}
             put(result, item, names, "T3 Code", sid, cwd, title, state, since, updated, now, target)
