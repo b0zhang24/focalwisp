@@ -4,6 +4,7 @@ import Foundation
 struct CompletionTrackerTests {
   @MainActor static func main() async throws {
     testPreferenceMigration()
+    testBulkAcknowledgement()
     let domain = "focalwisp-tests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: domain)!
     defer { defaults.removePersistentDomain(forName: domain) }
@@ -97,6 +98,51 @@ struct CompletionTrackerTests {
     try await testAntigravityAcknowledgement()
     try await testColdStart()
     print("逐条确认、多任务计数、跳转失败、竞态和重启恢复回归通过")
+  }
+
+  @MainActor private static func testBulkAcknowledgement() {
+    let domain = "focalwisp-bulk-viewed-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: domain)!
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let store = Store(defaults: defaults, now: 0)
+    store.markAllCompletedViewed()
+    precondition(store.unreadCompletions == 0)
+    let completed = (0..<32).map {
+      session("completed-" + String($0), .done, Double($0 + 1),
+        kind: $0.isMultiple(of: 2) ? "codex" : "antigravity")
+    }
+    let active = [session("running", .running, 100), session("approval", .approval, 101),
+                  session("input", .input, 102), session("unknown", .unknown, 103)]
+    func feed(_ target: Store, _ records: [Session]) {
+      target.accept(Feed(sessions: records, claude: false, codex: false, issues: []))
+    }
+    feed(store, completed + active)
+    precondition(store.unreadCompletions == completed.count)
+    let visibleCompleted = Array(completed.dropFirst(4))
+    feed(store, visibleCompleted + active)
+    precondition(store.unreadCompletions == completed.count, "采集缺失的完成提醒仍计入批量确认")
+    store.markAllCompletedViewed()
+    precondition(store.unreadCompletions == 0 && !store.sessions.contains(where: store.isCompletionUnread))
+    precondition(visibleCompleted.allSatisfy { store.bucket(for: $0) == .viewed })
+    precondition(store.sessions.count == visibleCompleted.count + active.count,
+                 "缺失的完成提醒确认后应从缓存列表移除")
+    precondition(active.allSatisfy { expected in store.sessions.contains(expected) })
+    precondition(store.runningCount == 1 && store.waiting == 2)
+    precondition(store.menuBarSessions.allSatisfy { $0.state != .done })
+    let afterRead = store.sessions
+    store.markAllCompletedViewed()
+    precondition(store.unreadCompletions == 0 && store.sessions == afterRead, "重复一键已读应保持幂等")
+    let restored = Store(defaults: defaults, now: 200)
+    precondition(restored.unreadCompletions == 0)
+    feed(restored, completed + active)
+    precondition(restored.unreadCompletions == 0 && completed.allSatisfy { restored.bucket(for: $0) == .viewed },
+                 "刷新、重启和缺失会话恢复不能重新产生已确认的提醒")
+    let nextRound = session(completed[0].id, .done, 201)
+    let newlyFinished = session("running", .done, 202)
+    feed(restored, Array(completed.dropFirst()) + [nextRound, newlyFinished] + Array(active.dropFirst()))
+    precondition(restored.unreadCompletions == 2 && restored.isCompletionUnread(nextRound)
+      && restored.isCompletionUnread(newlyFinished), "一键已读之后新完成的任务仍需正常提醒")
+    print("一键已读、缓存完成、活动状态保留、幂等、重启和新一轮提醒回归通过")
   }
 
   @MainActor private static func testAntigravityAcknowledgement() async throws {

@@ -169,3 +169,5 @@
 "重新连接" = "Reconnect";
 "移除 hooks" = "Remove Hooks";
 "移除 hooks 不会关闭客户端或删除会话记录；桌面对话的自动发现仍会继续。" = "Removing hooks keeps clients and session records intact. Automatic discovery of desktop conversations continues.";
+"一键已读" = "Mark all as read";
+"将所有来源的已完成会话标记为已查看，清空未查看计数。" = "Mark completed sessions from all sources as viewed and clear the unread count.";

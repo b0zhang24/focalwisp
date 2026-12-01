@@ -161,6 +161,13 @@ struct SessionList: View {
                 Text(bucket.title)
                 Text("\(rows.count)").monospacedDigit().foregroundStyle(secondary)
                 Spacer()
+                if bucket == .unread {
+                  Button(L10n.text("一键已读")) { store.markAllCompletedViewed() }
+                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.link)
+                    .help(L10n.text("将所有来源的已完成会话标记为已查看，清空未查看计数。"))
+                    .windowDragExcluded()
+                }
                 if bucket == .unknown {
                   Button(L10n.text("移除全部")) { store.dismissUnknown(rows) }
                     .buttonStyle(.plain).font(.system(size: 11, weight: .medium))

@@ -435,6 +435,14 @@ enum Bridge {
     saveCompletions()
     updateVisibleSessions()
   }
+  func markAllCompletedViewed() {
+    let completed = Array(completions.pending.values)
+    guard !completed.isEmpty else { return }
+    objectWillChange.send()
+    for session in completed { completions.markViewed(session) }
+    saveCompletions()
+    updateVisibleSessions()
+  }
   func reveal(_ session: Session, using open: (Target) async throws -> Void) async throws {
     try await open(session.target)
     guard session.target.opensSession || session.target.kind == "antigravity" else { return }

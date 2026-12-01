@@ -4,6 +4,12 @@ All notable changes to **FocalWisp** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-01
+
+### Added
+
+- **Mark all as read** in the Completed · Unread group of Quick Overview and Session Center. It marks completed sessions from all sources as viewed and clears the orb's green unread badge. Read status persists across refreshes and restarts, while new completions continue to notify normally.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added
