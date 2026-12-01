@@ -53,7 +53,27 @@ def agent_name(binary):
         return "Codex"
     if name in ("agy", "antigravity-cli"):
         return "Antigravity CLI"
-    return ""
+    return {"pi": "Pi", "opencode": "OpenCode", "copilot": "GitHub Copilot CLI",
+            "cursor-agent": "Cursor", "gemini": "Gemini CLI", "cline": "Cline", "aider": "Aider"}.get(name, "")
+
+
+def interpreter_agent(command):
+    executable, _, args = command.strip().partition(" ")
+    if Path(executable).name.lower() not in ("node", "bun", "python", "python3") and not re.fullmatch(
+        r"python3\.\d+", Path(executable).name.lower()
+    ):
+        return ""
+    # Only inspect the entry script. A user prompt may itself contain another agent's pathname.
+    script = args.split(None, 1)[0] if args.strip() else ""
+    if "/node_modules/@mariozechner/pi-coding-agent/" in script or "/node_modules/@earendil-works/pi-coding-agent/" in script:
+        return "pi"
+    if "/node_modules/@google/gemini-cli/" in script:
+        return "gemini"
+    if "/node_modules/@github/copilot/" in script:
+        return "copilot"
+    if "/node_modules/opencode-ai/" in script:
+        return "opencode"
+    return Path(script).name if Path(script).name in ("pi", "aider", "cline", "copilot", "gemini", "cursor-agent", "opencode") else ""
 
 
 def inspect_processes():
@@ -72,6 +92,17 @@ def inspect_processes():
         if len(parts) == 9:
             pid, parent, tty = parts[:3]
             nodes[pid] = (parent, tty_path(tty), " ".join(parts[3:8]), parts[8])
+    candidates = [pid for pid, (_, tty, _, binary) in nodes.items() if tty and
+                  re.fullmatch(r"node|bun|python(?:3(?:\.\d+)?)?", Path(binary).name.lower())]
+    if candidates:
+        args = subprocess.run(["/bin/ps", "-ww", "-p", ",".join(candidates), "-o", "pid=,args="],
+                              capture_output=True, text=True, timeout=2)
+        for line in args.stdout.splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2 and parts[0] in nodes:
+                entry = interpreter_agent(parts[1])
+                if entry:
+                    nodes[parts[0]] = (*nodes[parts[0]][:3], entry)
     return nodes
 
 
@@ -129,6 +160,16 @@ def add_sessions(result, item, route):
     nodes = inspect_processes()
     inventory = terminal_inventory(nodes)
     bound = {}
+    desktop_apps = {}
+    for _, _, _, binary in nodes.values():
+        app = Path(binary)
+        if app.parent.name != "MacOS" or app.parent.parent.name != "Contents":
+            continue
+        bundle = app.parent.parent.parent.name.lower()
+        if bundle == "deepseek harness.app":
+            desktop_apps["DeepSeek Harness"] = "dshApp"
+        elif bundle == "opencode.app":
+            desktop_apps["OpenCode"] = "openCodeApp"
     has_antigravity_sessions = any(
         s["agent"] == "Antigravity" and not ident.startswith("process/")
         for ident, s in result.items()
@@ -143,6 +184,8 @@ def add_sessions(result, item, route):
             del result[ident]
             continue
         tty = target.get("tty", "")
+        if not tty and not pid and target["kind"] == "unknown" and s["agent"] in desktop_apps:
+            target.update(route(desktop_apps[s["agent"]]))
         if tty:
             bound[(s["agent"], tty)] = s
             if s["agent"] == "Antigravity":

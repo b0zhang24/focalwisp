@@ -47,6 +47,7 @@ enum L10n {
     }
     for prefix in [
       "审批 · ", "已拒绝 · ", "已返回 · ", "终端发现 · ", "Codex App · ", "Antigravity · ", "cmux · ",
+      "OpenCode · ", "DeepSeek Harness · ", "T3 Code · ", "Cline · ",
     ] {
       for candidate in Set([prefix, text(prefix, language: .english)])
       where message.hasPrefix(candidate) {

@@ -374,29 +374,30 @@ struct ConnectionView: View {
       }
       Text(L10n.text("连接后，新启动的 CLI 会向 FocalWisp 报告进度和待办。已有 hooks 会保留。"))
         .font(.callout).foregroundStyle(Palette.muted)
-      VStack(spacing: 8) {
-        ForEach(["Claude Code", "Codex", "Antigravity"], id: \.self) { agent in
-          HStack(spacing: 11) {
-            Image(systemName: "terminal").font(.system(size: 14, weight: .medium))
-              .foregroundStyle(Palette.accent).frame(width: 34, height: 34)
-              .background(Palette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
-            Text(agent).font(.callout.weight(.medium))
-            Spacer()
-            let on =
-              agent == "Codex"
-              ? store.codex : (agent == "Antigravity" ? store.antigravity : store.claude)
-            Button(on ? L10n.text("重新连接") : L10n.text("连接")) { store.connect(agent) }
-              .buttonStyle(.bordered).controlSize(.small).disabled(store.connecting)
-            Button(L10n.text("移除 hooks")) { store.disconnect(agent) }
-              .buttonStyle(.bordered).controlSize(.small).disabled(store.connecting)
-          }.padding(11).background(
-            Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-          ).overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-              .strokeBorder(Palette.line.opacity(0.65), lineWidth: 1)
-          )
+      ScrollView {
+        VStack(spacing: 8) {
+          ForEach(["Claude Code", "Codex", "Antigravity", "Pi", "OpenCode", "GitHub Copilot CLI",
+                   "Cursor", "Gemini CLI"], id: \.self) { agent in
+            HStack(spacing: 11) {
+              Image(systemName: "terminal").font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Palette.accent).frame(width: 34, height: 34)
+                .background(Palette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+              Text(agent).font(.callout.weight(.medium))
+              Spacer()
+              let on = store.connections[agent] == true
+              Button(on ? L10n.text("重新连接") : L10n.text("连接")) { store.connect(agent) }
+                .buttonStyle(.bordered).controlSize(.small).disabled(store.connecting)
+              Button(L10n.text("移除 hooks")) { store.disconnect(agent) }
+                .buttonStyle(.bordered).controlSize(.small).disabled(store.connecting)
+            }.padding(11).background(
+              Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            ).overlay(
+              RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Palette.line.opacity(0.65), lineWidth: 1)
+            )
+          }
         }
-      }
+      }.frame(maxHeight: 305).windowDragExcluded()
       Text(L10n.text("移除 hooks 不会关闭客户端或删除会话记录；桌面对话的自动发现仍会继续。"))
         .font(.caption).foregroundStyle(Palette.muted)
       if store.connecting {
@@ -410,7 +411,7 @@ struct ConnectionView: View {
           .font(.callout).foregroundStyle(Palette.amber).textSelection(.enabled)
       }
       Divider().overlay(Palette.line)
-      Text(L10n.text("Codex App 和 Antigravity 会自动跟踪运行中的本地对话。"))
+      Text(L10n.text("Codex App、Antigravity、OpenCode、T3 Code、Cline 和 DeepSeek Harness 支持本地会话发现。Aider 可通过 focalwisp run 启动。"))
         .font(.callout).foregroundStyle(Palette.muted)
       if !store.feedback.isEmpty {
         Text(L10n.generated(store.feedback)).font(.callout)

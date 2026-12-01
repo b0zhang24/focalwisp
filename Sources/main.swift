@@ -695,6 +695,31 @@ struct MainView: View {
       else {
         throw problem(L10n.text("无法打开 Codex 对话。请检查桌面应用是否已安装。"))
       }
+    case "cursorApp": try await activate("com.todesktop.230313mzl4w4u92")
+    case "vscodeApp": try await activate("com.microsoft.VSCode")
+    case "dshApp", "openCodeApp":
+      let name = t.kind == "dshApp" ? "DeepSeek Harness.app" : "OpenCode.app"
+      guard let app = NSWorkspace.shared.runningApplications.first(where: {
+        $0.bundleURL?.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame
+      }), let bundle = app.bundleIdentifier else {
+        throw problem(L10n.text("本机未找到目标应用。"))
+      }
+      try await activate(bundle)
+    case "t3App", "t3Thread":
+      var link = URLComponents()
+      link.scheme = "t3code"
+      link.host = t.kind == "t3App" ? "app" : "threads"
+      if t.kind == "t3Thread" {
+        let valid = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-.:"))
+        guard [t.workspace, t.value].allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".."
+          && $0.rangeOfCharacter(from: valid.inverted) == nil }) else {
+          throw problem(L10n.text("尚未定位这个会话。"))
+        }
+        link.path = "/\(t.workspace)/\(t.value)"
+      }
+      guard let url = link.url, NSWorkspace.shared.open(url) else {
+        throw problem(L10n.text("本机未找到目标应用。"))
+      }
     case "cmuxNotice":
       let candidates = [
         "/Applications/cmux.app/Contents/Resources/bin/cmux", "/opt/homebrew/bin/cmux",

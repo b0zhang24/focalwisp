@@ -109,6 +109,13 @@ open build/FocalWisp.app
 | **Codex CLI** | 在「管理连接」点击 **连接**（合并写入 `~/.codex/hooks.json`） | 实时接收生命周期 hooks；如 Codex 提示信任 hooks，在客户端中确认即可 |
 | **Codex App** | 零配置自动发现 | 只读读取近两天最多 28 条本地对话与增量日志，通过 `codex://threads/<id>` 精准直达原对话 |
 | **Antigravity App** | 零配置自动发现；亦可在「管理连接」一键接入 `~/.gemini/config/hooks.json` | 只读读取本地对话索引与增量日志（自动过滤子 Agent）；hooks 仅写入独立 `"focalwisp"` 块并保留其他工具配置。点击打开应用后标已查看，亦支持右键「标记已查看」 |
+| **Pi** | 在「管理连接」中点击「连接」 | 本地扩展报告运行和整轮结束（Pi 0.80.4+）。0.84.4+ 还支持扩展对话框的待回答提醒。 |
+| **OpenCode** | V1 的 SQLite 会话自动发现，实时事件需点击「连接」 | V1 和 V2 插件均支持运行、结束、待审批和待回答。跨大版本升级后需重新连接。共享服务的事件无法确定发起请求的终端分屏。 |
+| **GitHub Copilot CLI / Gemini CLI / Cursor** | 在「管理连接」中连接对应客户端 | Copilot 支持轮次、审批和提问，Gemini 支持轮次和工具审批，Cursor 支持提交提问和本轮结束。 |
+| **T3 Code** | 自动发现本机 V1/V2 线程 | 读取当前格式的本地数据库。V2 用本机环境 ID 打开线程链接，打开后可手动标记已查看。 |
+| **DeepSeek Harness（dsh）** | 自动发现本地会话 | 读取主会话 JSONL 和 Zstandard 日志，按已记录事件展示轮次、审批和提问。压缩日志使用 Python 自带的 zstd、已有的 zstd 命令或兼容的 Node 运行时解码。 |
+| **Cline** | 自动读取 CLI 会话索引和本地任务记录 | 展示来源已记录的状态。VS Code 和 Cursor 的任务记录支持打开对应编辑器。 |
+| **Aider** | 通过 `focalwisp run Aider aider` 启动 | 登记终端并接收 Aider 完成通知。已配置的自定义通知命令优先保留。 |
 | **Antigravity CLI** | 自动进程发现、全局 hooks，或通过 `focalwisp run` 包裹启动 | 使用以下命令包裹启动即可登记所在终端分屏： |
 
 ```sh

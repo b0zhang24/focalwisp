@@ -56,7 +56,9 @@ if [ "${1:-}" = hook ]; then
     if [ -n "$focalwisp_python" ]; then
         "$focalwisp_python" -B -E -s -S "$focalwisp_resources/bridge.py" "$@" >/dev/null 2>&1 || true
     fi
-    if [ "${2:-}" = Antigravity ]; then
+    if [ "${2:-}" = Cursor ] && [ "${3:-}" = beforeSubmitPrompt ]; then
+        printf '{"continue":true}\n'
+    elif [ "${2:-}" = Antigravity ] || [ "${2:-}" = 'Gemini CLI' ] || [ "${2:-}" = Cursor ]; then
         printf '{}\n'
     fi
     exit 0

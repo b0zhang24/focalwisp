@@ -63,6 +63,11 @@ struct Target: Codable, Equatable {
     case "codex": return "Codex App"
     case "warp": return "Warp"
     case "antigravity": return "Antigravity"
+    case "cursorApp": return "Cursor"
+    case "vscodeApp": return "Visual Studio Code"
+    case "t3App", "t3Thread": return "T3 Code"
+    case "dshApp": return "DeepSeek Harness"
+    case "openCodeApp": return "OpenCode"
     default: return L10n.text("本地")
     }
   }
@@ -72,7 +77,7 @@ struct Target: Codable, Equatable {
   }
   var button: String {
     switch kind {
-    case "warp", "antigravity", "cmuxApp", "terminalApp", "ghosttyApp", "weztermApp", "kittyApp":
+    case "warp", "antigravity", "cursorApp", "vscodeApp", "t3App", "dshApp", "openCodeApp", "cmuxApp", "terminalApp", "ghosttyApp", "weztermApp", "kittyApp":
       return L10n.text("打开应用")
     case "wezterm": return L10n.text("切换分屏")
     case "unknown": return L10n.text("尚未定位")
@@ -142,12 +147,14 @@ enum SessionBucket: Int, CaseIterable, Identifiable {
 struct Feed: Codable {
   let sessions: [Session]
   let claude, codex, antigravity: Bool
+  let connections: [String: Bool]
   let issues: [String]
 
   init(
-    sessions: [Session], claude: Bool, codex: Bool, antigravity: Bool = false, issues: [String]
+    sessions: [Session], claude: Bool, codex: Bool, antigravity: Bool = false, connections: [String: Bool] = [:], issues: [String]
   ) {
     self.sessions = sessions
+    self.connections = connections
     self.claude = claude
     self.codex = codex
     self.antigravity = antigravity
@@ -156,6 +163,7 @@ struct Feed: Codable {
 
   init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    connections = try container.decodeIfPresent([String: Bool].self, forKey: .connections) ?? [:]
     sessions = try container.decode([Session].self, forKey: .sessions)
     claude = try container.decode(Bool.self, forKey: .claude)
     codex = try container.decode(Bool.self, forKey: .codex)
@@ -265,6 +273,7 @@ enum Bridge {
 
 @MainActor final class Store: ObservableObject {
   @Published var sessions: [Session] = []
+  @Published var connections: [String: Bool] = [:]
   @Published var claude = false
   @Published var codex = false
   @Published var antigravity = false
@@ -281,6 +290,7 @@ enum Bridge {
   private var dismissedUnknownIDs: Set<String>
   private var sessionOrder: [String]
   private let trackingStartedAt: Double
+  private let additionalHistoryStartedAt: Double
   private let defaults: UserDefaults
   private static let completionsKey = "completionTracking"
   private static let dismissedUnknownKey = "dismissedUnknownSessions"
@@ -296,6 +306,9 @@ enum Bridge {
     sessionOrder = defaults.stringArray(forKey: Self.sessionOrderKey) ?? []
     trackingStartedAt = defaults.object(forKey: Self.trackingStartedAtKey) as? Double ?? now
     defaults.set(trackingStartedAt, forKey: Self.trackingStartedAtKey)
+    let historyKey = "additionalAgentHistoryStartedAt"
+    additionalHistoryStartedAt = defaults.object(forKey: historyKey) as? Double ?? now
+    defaults.set(additionalHistoryStartedAt, forKey: historyKey)
     sessions = completions.includingPending(in: [])
   }
 
@@ -400,8 +413,13 @@ enum Bridge {
   func accept(_ frame: Feed) {
     let known = Set(sessionOrder).union(completions.pending.keys)
     // Keep the first-use boundary across polls and restarts, including delayed source discovery.
-    let tracked = frame.sessions.filter {
-      known.contains($0.id) || $0.state == .running || $0.since >= trackingStartedAt
+    let tracked = frame.sessions.filter { session in
+      let baseline: Double
+      switch session.agent {
+      case "OpenCode", "T3 Code", "Cline", "DeepSeek Harness": baseline = additionalHistoryStartedAt
+      default: baseline = trackingStartedAt
+      }
+      return known.contains(session.id) || session.state == .running || session.since >= baseline
     }
     let orderedIDs = Set(sessionOrder)
     let added = tracked.filter { !orderedIDs.contains($0.id) }.sorted {
@@ -423,6 +441,8 @@ enum Bridge {
     if previous != completions { saveCompletions() }
     updateVisibleSessions()
     loaded = true
+    connections = frame.connections.merging(["Claude Code": frame.claude, "Codex": frame.codex,
+                                             "Antigravity": frame.antigravity]) { _, value in value }
     claude = frame.claude
     codex = frame.codex
     antigravity = frame.antigravity
@@ -474,11 +494,12 @@ enum Bridge {
         _ = try await Task.detached {
           try Bridge.invoke([remove ? "disconnect" : "connect", agent])
         }.value
+        connections[agent] = !remove
         if agent == "Codex" {
           codex = !remove
         } else if agent == "Antigravity" {
           antigravity = !remove
-        } else {
+        } else if agent == "Claude Code" {
           claude = !remove
         }
         feedback = remove

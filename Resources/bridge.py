@@ -18,6 +18,8 @@ import time
 import urllib.parse
 import uuid
 
+import agent_hooks
+import agent_sessions
 from discovery import add_sessions, controlling_tty, hook_owner
 from terminals import terminal_route
 
@@ -263,13 +265,17 @@ def event_spec(name, p):
     }.get(name)
 
 
-def record(db, agent, sid, cwd, target, spec, stamp=None, title=""):
+def record(db, agent, sid, cwd, target, spec, stamp=None, title="", preserve_target=True):
     stamp = stamp or time.time()
     ident = agent + "/" + sid
     action, detail, key = spec
     with db:
         db.execute("BEGIN IMMEDIATE")
         old = db.execute("SELECT * FROM sessions WHERE id=?", (ident,)).fetchone()
+        if agent == "Aider" and action == "done" and (not old or old["state"] == "closed"):
+            return
+        if agent in agent_hooks.EXTENSIONS and old and old["updated"] > stamp:
+            return
         pending = json.loads(old["pending"]) if old else {}
         if action in ("approval", "input"):
             if key.startswith("notice/") and any(x[0] == action for x in pending.values()):
@@ -295,6 +301,8 @@ def record(db, agent, sid, cwd, target, spec, stamp=None, title=""):
                 # Missing IDs can be matched only when exactly one compatible request remains.
                 if len(candidates) == 1:
                     removed = pending.pop(candidates[0])
+            if not removed and (agent in agent_hooks.EVENTS or agent in agent_hooks.EXTENSIONS):
+                return
             if old and old["state"] in ("closed", "done") and not removed:
                 return
         else:
@@ -304,7 +312,7 @@ def record(db, agent, sid, cwd, target, spec, stamp=None, title=""):
             status, summary, since = min(pending.values(), key=lambda x: x[2])
         elif old and old["state"] == status and status != "done":
             since = old["since"]
-        if old and target["kind"] == "unknown":
+        if old and preserve_target and target["kind"] == "unknown":
             target = json.loads(old["target"])
         project = clean(cwd, 1000) or (old["project"] if old else "")
         db.execute(
@@ -335,7 +343,13 @@ def record(db, agent, sid, cwd, target, spec, stamp=None, title=""):
             )
 
 
-def hook(agent):
+def hook(agent, name=None):
+    if agent == "Aider":
+        sid = os.environ.get("FOCALWISP_AIDER_SESSION")
+        if sid and UUID.fullmatch(sid):
+            with contextlib.closing(database()) as db:
+                record(db, agent, sid, os.getcwd(), EMPTY, ("done", NAMES["done"], ""))
+        return
     p = json.load(sys.stdin)
     if (
         not isinstance(p, dict)
@@ -347,6 +361,19 @@ def hook(agent):
     sid = clean(p.get("session_id") or p.get("conversationId"), 180)
     event = p.get("hook_event_name") or p.get("hookEventName")
     spec = event_spec(event, p)
+    title = ""
+    observed_at = None
+    if agent in agent_hooks.EVENTS or agent in agent_hooks.EXTENSIONS:
+        normalized = agent_hooks.normalize(agent, name or event, p)
+        if not normalized:
+            return
+        sid, action, key, prompt = normalized
+        sid = clean(sid, 180)
+        title = user_prompt(prompt)
+        event = name or event
+        spec = (action, NAMES.get(action, NAMES["running"]), clean(key, 220))
+        if agent in agent_hooks.EXTENSIONS and isinstance(p.get("observed"), (float, int)):
+            observed_at = p["observed"]
     if sid and spec:
         with contextlib.closing(database()) as db:
             target = dict(host_route(os.environ))
@@ -374,7 +401,7 @@ def hook(agent):
                 elif target["kind"] == "unknown":
                     target = route("antigravity", sid)
             else:
-                if not observed.get("owner") or event == "SessionStart":
+                if not observed.get("owner") or event in ("SessionStart", "sessionStart"):
                     with contextlib.suppress(OSError, subprocess.SubprocessError):
                         observed = hook_owner(agent) or observed
                 target.update(
@@ -387,17 +414,23 @@ def hook(agent):
             )
             if native and target["kind"] != "cmux":
                 target.update(native)
+            if agent == "OpenCode" and (p.get("shared_server") or not target.get("owner")):
+                # A shared server's inherited terminal may belong to a different client.
+                target = EMPTY
+            if agent == "Cursor" and target["kind"] == "unknown" and not target.get("tty"):
+                target = route("cursorApp")
             if event == "UserPromptSubmit":
                 title = user_prompt(p.get("prompt"))
             elif event == "PreInvocation":
                 title = antigravity_prompt(p.get("lastUserInput"))
-            else:
-                title = ""
-            cwd = p.get("cwd") or first_workspace(p.get("workspacePaths"))
-            record(db, agent, sid, cwd, target, spec, title=title)
+            cwd = p.get("cwd") or first_workspace(p.get("workspacePaths") or p.get("workspace_roots"))
+            record(db, agent, sid, cwd, target, spec, stamp=observed_at, title=title,
+                   preserve_target=not (agent == "OpenCode" and p.get("shared_server")))
 
 
 def hook_file(agent):
+    if agent in agent_hooks.EVENTS or agent in agent_hooks.EXTENSIONS:
+        return agent_hooks.config_path(agent, HOME, GEMINI)
     if agent == "Claude Code":
         return CLAUDE / "settings.json"
     if agent == "Antigravity":
@@ -421,13 +454,17 @@ def antigravity_matches(entry, command, grouped):
     return isinstance(entry, dict) and entry.get("command") == command
 
 
-def owns_hook(command, agent):
+def owns_hook(command, agent, event=None):
     if not isinstance(command, str):
         return False
     try:
         args = shlex.split(command)
     except ValueError:
         return False
+    if event is not None:
+        if not args or args[-1] != event:
+            return False
+        args = args[:-1]
     if args and re.fullmatch(r"python3(?:\.[0-9]+)?", Path(args[0]).name):
         args = args[1:]
         while args and args[0] in ("-B", "-E", "-s", "-S"):
@@ -526,7 +563,17 @@ def hook_settings(path, agent=""):
 
 def configured(agent):
     try:
+        if agent in agent_hooks.EXTENSIONS:
+            path = hook_file(agent)
+            if not path.is_file():
+                return False
+            data = path.read_text()
+            return any(data == agent_hooks.extension_text(agent, BRIDGE.with_name("focalwisp"), v)
+                       for v in ((False, True) if agent == "OpenCode" else (False,)))
         cfg = hook_settings(hook_file(agent), agent)
+        if agent in agent_hooks.EVENTS:
+            return all(agent_hooks.hook_entry(agent, hook_command(agent), event)
+                       in cfg.get("hooks", {}).get(event, []) for event in agent_hooks.EVENTS[agent])
         command = hook_command(agent)
         if agent == "Antigravity":
             block = cfg.get("focalwisp", {})
@@ -597,11 +644,16 @@ def update_hooks(agent, remove):
     prepare_storage()
     with (ROOT / "config.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if agent in agent_hooks.EXTENSIONS:
+            return agent_hooks.edit_extension(path, agent, BRIDGE.with_name("focalwisp"), remove)
         if path.is_symlink():
             path = path.resolve()
         before = path.read_bytes() if path.exists() else None
         cfg = hook_settings(path, agent)
-        changed = remove_hooks(cfg, agent) if remove else add_hooks(cfg, agent)
+        if agent in agent_hooks.EVENTS:
+            changed = agent_hooks.edit_hooks(cfg, agent, hook_command(agent), owns_hook, remove)
+        else:
+            changed = remove_hooks(cfg, agent) if remove else add_hooks(cfg, agent)
         if changed:
             fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".focalwisp-")
             try:
@@ -1319,7 +1371,12 @@ def track(agent, command, child_umask=-1):
     with contextlib.closing(database()) as db:
         record(db, agent, sid, os.getcwd(), target, ("unknown", "已连接终端，等待状态事件", ""))
         try:
-            proc = subprocess.Popen(command, umask=child_umask)
+            env = None
+            if agent == "Aider":
+                env = dict(os.environ, FOCALWISP_AIDER_SESSION=sid)
+                if Path(command[0]).name == "aider" and not agent_sessions.aider_has_notifier(command, env, HOME):
+                    command = [*command, "--notifications", "--notifications-command", hook_command(agent)]
+            proc = subprocess.Popen(command, umask=child_umask, env=env)
             while True:
                 try:
                     return proc.wait()
@@ -1334,14 +1391,14 @@ def snapshot(db):
     now = time.time()
     sessions = stored(db, now)
     issues = []
-    for fn, label in [
-        (desktop, "Codex App"),
-        (antigravity_desktop, "Antigravity"),
-        (cmux_notifications, "cmux"),
-    ]:
+    sources = [(desktop, "Codex App"), (antigravity_desktop, "Antigravity")]
+    for label, reader in agent_sessions.READERS:
+        sources.append((functools.partial(reader, HOME, item=item, names=NAMES, prompt=user_prompt), label))
+    sources.append((cmux_notifications, "cmux"))
+    for fn, label in sources:
         try:
             fn(sessions, now)
-        except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error, subprocess.SubprocessError) as e:
             issues.append(label + " · " + str(e)[:150])
     try:
         add_sessions(sessions, item, route)
@@ -1355,6 +1412,7 @@ def snapshot(db):
         claude=configured("Claude Code"),
         codex=configured("Codex"),
         antigravity=configured("Antigravity"),
+        connections={agent: configured(agent) for agent in (*agent_hooks.EVENTS, *agent_hooks.EXTENSIONS)},
         issues=issues,
     )
 
@@ -1363,9 +1421,12 @@ def main():
     inherited_umask = os.umask(0o077)
     parser = argparse.ArgumentParser(prog="focalwisp")
     sub = parser.add_subparsers(dest="action", required=True)
-    for name in ("hook", "connect"):
-        sub.add_parser(name).add_argument("agent", choices=list(HOOKS))
-    sub.add_parser("disconnect").add_argument("agent", choices=[*HOOKS, "all"])
+    connectable = [*HOOKS, *agent_hooks.EVENTS, *agent_hooks.EXTENSIONS]
+    hook_parser = sub.add_parser("hook")
+    hook_parser.add_argument("agent", choices=[*connectable, "Aider"])
+    hook_parser.add_argument("event", nargs="?")
+    sub.add_parser("connect").add_argument("agent", choices=connectable)
+    sub.add_parser("disconnect").add_argument("agent", choices=[*connectable, "all"])
     for name in ("snapshot", "watch"):
         sub.add_parser(name)
     run = sub.add_parser("run")
@@ -1374,7 +1435,7 @@ def main():
     args = parser.parse_args()
     if args.action == "hook":
         try:
-            hook(args.agent)
+            hook(args.agent, args.event)
         except (ValueError, OSError, sqlite3.Error, TypeError):
             # Observers must leave the harness approval flow untouched even if local storage is unavailable.
             pass
@@ -1385,7 +1446,7 @@ def main():
         install(args.agent)
     elif args.action == "disconnect":
         errors = []
-        for agent in HOOKS if args.agent == "all" else [args.agent]:
+        for agent in connectable if args.agent == "all" else [args.agent]:
             try:
                 uninstall(agent)
             except (ValueError, OSError) as error:

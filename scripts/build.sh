@@ -8,7 +8,7 @@ app="$build_dir/FocalWisp.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 source scripts/swift-options.sh "$build_dir/cache"
 cp Resources/Info.plist "$app/Contents/Info.plist"
-cp Resources/{focalwisp,bridge.py,discovery.py,terminals.py,focus-iterm.applescript,focus-cmux.applescript,focus-terminal.applescript,focus-ghostty.applescript,FocalWisp.icns} "$app/Contents/Resources/"
+cp Resources/{focalwisp,bridge.py,discovery.py,terminals.py,agent_hooks.py,agent_sessions.py,zstd_reader.py,observer.js,pi.ts,opencode.js,opencode-v2.js,focus-iterm.applescript,focus-cmux.applescript,focus-terminal.applescript,focus-ghostty.applescript,FocalWisp.icns} "$app/Contents/Resources/"
 chmod +x "$app/Contents/Resources/focalwisp" "$app/Contents/Resources/bridge.py"
 cp -R Resources/en.lproj Resources/zh-Hans.lproj "$app/Contents/Resources/"
 for focalwisp_arch in arm64 x86_64; do

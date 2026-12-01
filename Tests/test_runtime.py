@@ -17,7 +17,9 @@ class PythonRuntimeTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="focalwisp-runtime-test-")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.env = dict(os.environ, FOCALWISP_PYTHON=sys.executable,
+        self.env = dict(os.environ, HOME=str(self.root), FOCALWISP_PYTHON=sys.executable,
+                        PI_CODING_AGENT_DIR=str(self.root/'pi'), OPENCODE_CONFIG_DIR=str(self.root/'opencode'),
+                        COPILOT_HOME=str(self.root/'copilot'),
                         FOCALWISP_DATA_DIR=str(self.root / "state"),
                         CODEX_HOME=str(self.root / "codex"),
                         CLAUDE_CONFIG_DIR=str(self.root / "claude"),

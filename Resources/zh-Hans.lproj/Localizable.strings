@@ -171,3 +171,4 @@
 "移除 hooks 不会关闭客户端或删除会话记录；桌面对话的自动发现仍会继续。" = "移除 hooks 不会关闭客户端或删除会话记录；桌面对话的自动发现仍会继续。";
 "一键已读" = "一键已读";
 "将所有来源的已完成会话标记为已查看，清空未查看计数。" = "将所有来源的已完成会话标记为已查看，清空未查看计数。";
+"Codex App、Antigravity、OpenCode、T3 Code、Cline 和 DeepSeek Harness 支持本地会话发现。Aider 可通过 focalwisp run 启动。" = "Codex App、Antigravity、OpenCode、T3 Code、Cline 和 DeepSeek Harness 支持本地会话发现。Aider 可通过 focalwisp run 启动。";

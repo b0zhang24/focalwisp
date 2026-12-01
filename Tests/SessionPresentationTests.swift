@@ -3,6 +3,7 @@ import Foundation
 @main
 struct SessionPresentationTests {
   @MainActor static func main() async throws {
+    try await checkAdditionalSources()
     precondition(session(agent: "Codex").agentGroup == "Codex")
     precondition(session(agent: "Codex App").agentGroup == "Codex")
     precondition(session(agent: "Antigravity").agentGroup == "Antigravity")
@@ -95,9 +96,6 @@ struct SessionPresentationTests {
     let known = [task("running", .running, 3), task("approval", .approval, 4),
                  task("input", .input, 5), task("done", .done, 6)]
     let all = [first, second] + known
-    func feed(_ store: Store, _ records: [Session]) {
-      store.accept(Feed(sessions: records, claude: false, codex: false, issues: []))
-    }
     let store = Store(defaults: defaults, now: 0)
     feed(store, all)
     store.selected = first.id
@@ -136,6 +134,34 @@ struct SessionPresentationTests {
     precondition(restored.sessions.contains { $0.id == "done" && $0.state == .done })
     precondition(restored.unreadCompletions == 1, "移除未知条目不能清掉已知的未读完成任务")
     print("未知会话单条移除、批量移除、恢复、重启和状态恢复回归通过")
+  }
+
+  @MainActor private static func feed(_ store: Store, _ records: [Session]) {
+    store.accept(Feed(sessions: records, claude: false, codex: false, issues: []))
+  }
+
+  @MainActor private static func checkAdditionalSources() async throws {
+    let domain = "focalwisp-agent-upgrade-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: domain)!
+    defer { defaults.removePersistentDomain(forName: domain) }
+    defaults.set(10.0, forKey: "sessionTrackingStartedAt")
+    let store = Store(defaults: defaults, now: 100)
+    func row(_ phase: Phase, at stamp: Double) -> Session {
+      Session(id: "T3 Code/t", agent: "T3 Code", project: "", title: "task", state: phase,
+              detail: "", target: Target(kind: "t3App", value: "", workspace: ""),
+              updated: stamp, since: stamp, history: [])
+    }
+    feed(store, [row(.done, at: 80)])
+    precondition(store.unreadCompletions == 0)
+    feed(store, [row(.running, at: 90)])
+    precondition(store.runningCount == 1)
+    let done = row(.done, at: 110)
+    feed(store, [done])
+    try await store.reveal(done) { _ in }
+    precondition(store.isCompletionUnread(done))
+    let restored = Store(defaults: defaults, now: 200)
+    feed(restored, [done])
+    precondition(restored.isCompletionUnread(done))
   }
 
   private static func task(_ id: String, _ phase: Phase, _ stamp: Double) -> Session {

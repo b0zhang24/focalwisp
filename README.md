@@ -109,6 +109,13 @@ This removes only FocalWisp's hook entries while preserving all other client hoo
 | **Codex CLI** | Click **Connect** in *Manage Connections* (merges into `~/.codex/hooks.json`) | Live lifecycle hooks; confirm any client trust prompt in Codex if shown |
 | **Codex App** | Automatic (zero config) | Read-only discovery of up to 28 recent local chats (past 2 days) with incremental transcript parsing; opens exact chats via `codex://threads/<id>` |
 | **Antigravity App** | Automatic (zero config), plus optional one-click hooks in *Manage Connections* (`~/.gemini/config/hooks.json`) | Read-only local index & incremental transcript parsing (excluding subagents); hooks write only an isolated `"focalwisp"` block while preserving existing tool blocks. Clicking opens the app and marks viewed (also supports right-click **Mark as viewed**) |
+| **Pi** | Connect in *Manage Connections* | The local extension reports runs and settled turns (Pi 0.80.4+). Pi 0.84.4+ also reports when an extension dialog needs input. |
+| **OpenCode** | Automatic V1 SQLite discovery, plus **Connect** for live events | V1 and V2 plugins report running, completion, permission requests and questions. Reconnect after switching major versions. A shared server does not identify the originating terminal pane. |
+| **GitHub Copilot CLI / Gemini CLI / Cursor** | Connect the client in *Manage Connections* | Copilot reports turns, permission prompts and questions. Gemini reports turns and tool-permission prompts. Cursor reports prompt submission and turn completion. |
+| **T3 Code** | Automatic local V1/V2 thread discovery | Reads the active local database format. V2 thread links use the local environment ID. A thread opened through T3 can be marked viewed manually. |
+| **DeepSeek Harness (dsh)** | Automatic local session discovery | Reads root-session JSONL and Zstandard logs. Tracks turn boundaries and recorded approval/question events. Compressed logs use Python's zstd support, an existing zstd executable, or a compatible Node runtime. |
+| **Cline** | Automatic discovery of the CLI session index and local task histories | Shows recorded status. VS Code and Cursor task histories can open their editor. |
+| **Aider** | Start with `focalwisp run Aider aider` | Registers the terminal and listens for Aider's ready notification. An existing custom notification command takes precedence. |
 | **Antigravity CLI** | Automatic process discovery, global hooks, or `focalwisp run` wrapper | Wrap CLI launch to register its exact terminal pane: |
 
 ```sh
