@@ -2,9 +2,9 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**A native macOS floating water-droplet orb and session hub for local AI coding agents.**
+**A native macOS floating orb and session hub for local AI coding agents.**
 
-FocalWisp gathers your parallel AI sessions across terminals and desktop apps into a single translucent desktop droplet—so you can see what needs approval, what just finished, and what is still running at a glance, then jump straight back to the exact pane or conversation in one click.
+FocalWisp gathers your parallel AI sessions across terminals and desktop apps into a single translucent round orb on your desktop—so you can see what needs approval, what just finished, and what is still running at a glance, then jump straight back to the exact pane or conversation in one click.
 
 <p>
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="License: MIT" height="20">
@@ -14,7 +14,7 @@ FocalWisp gathers your parallel AI sessions across terminals and desktop apps in
 </p>
 
 <p>
-  <img src="assets/preview-en.png" alt="FocalWisp Quick Panel, Menu Bar Popover, and Floating Water Droplet Orb" width="860">
+  <img src="assets/preview-en.png" alt="FocalWisp Quick Panel, Menu Bar Popover, and Floating Orb" width="860">
 </p>
 
 ---
@@ -24,7 +24,7 @@ FocalWisp gathers your parallel AI sessions across terminals and desktop apps in
 Running multiple AI coding agents in parallel—**Claude Code**, **Codex**, **Antigravity** across split terminals and desktop windows—turns into constant window-switching just to check whether an agent is waiting for approval, finished a turn, or still working.
 
 **FocalWisp** keeps you in flow with a quiet, local-first ambient indicator:
-- **Stay focused**: A small floating water droplet sits unobtrusively on your desktop with priority badges.
+- **Stay focused**: A small floating orb sits unobtrusively on your desktop with priority badges.
 - **Never miss a prompt or completion**: Pending approvals and questions surface first; finished turns stay tracked individually until you actually inspect them.
 - **Jump back in one click**: Click any session to focus its exact terminal pane, tab, or desktop app.
 
@@ -32,12 +32,12 @@ Running multiple AI coding agents in parallel—**Claude Code**, **Codex**, **An
 
 ## Key Features
 
-### 1. Liquid Water-Droplet Orb & Priority Badges
+### 1. Round Floating Orb & Priority Badges
 - **At-a-glance status badges**:
   - **Orange**: Sessions waiting for your approval or reply (highest priority).
   - **Green**: Completed sessions you have not viewed yet.
   - **Blue**: Active running sessions (shown on top when nothing needs attention).
-- **Organic water feel**: Resting round water-bead optics with internal caustic crescent lighting and parallax specular highlights; responds to hover lean, directional press squish with expanding water ripples, viscous drag stretch, and soft jelly rebound.
+- **Round glassy optics with a soft-body feel**: Rests as a perfect circle with internal caustic crescent lighting and parallax specular highlights; responds to hover lean, directional press squish with expanding ripples, viscous drag stretch, and soft jelly rebound.
 - **Power-conscious animation**: Idles at ~6 fps, ramps smoothly to 60 fps during interaction, and returns to 6 fps after 650 ms. Automatically pauses when occluded or when macOS **Reduce Motion** is enabled.
 - **Multi-display aware**: Drag the orb anywhere across screens (positions are saved proportionally per display); the quick overview automatically opens on the side with ample room.
 
@@ -159,7 +159,7 @@ Viewed turns leave the list 72 hours after completion. Unknown sessions expire a
 | macOS 26+ with Liquid Glass SDK | Orb uses native Liquid Glass; Settings > Appearance exposes an independent **Liquid Glass** toggle (off by default) for panels and the menu bar popover via `glassEffect(.clear.tint(...), in:)` |
 | macOS 14 / 15 or earlier SDK builds | Automatically falls back to frosted material and hides the Liquid Glass toggle |
 | **Reduce Transparency** enabled | Switches to high-contrast solid surfaces |
-| **Reduce Motion** enabled | Freezes droplet deformation, ripples, and shimmer; panels use brief fades |
+| **Reduce Motion** enabled | Freezes orb deformation, ripples, and shimmer; panels use brief fades |
 
 ---
 
@@ -173,8 +173,8 @@ FocalWisp is built with **zero third-party dependencies** and keeps **all sessio
   - Hook installers acquire a file lock, back up existing configs to `~/Library/Application Support/FocalWisp/`, preserve unrelated hooks, and write atomically;
   - Hook callbacks run through `Resources/focalwisp` (isolated from hostile `PYTHONHOME`/`PYTHONPATH`, bounded probe timeout, always exiting `0` cleanly) so they never block host permission flows.
 - **Structure**:
-  - `Sources/` (Swift 5, AppKit, SwiftUI): Floating orb, quick overview panel, menu bar popover, session center, settings, and terminal navigation.
-  - `Resources/` (POSIX shell launcher, Python 3.9+ stdlib & AppleScript): `focalwisp` (Python runtime probe & non-blocking hook wrapper), `bridge.py` (5-second diff-only NDJSON watcher, hook install/disconnect/callback, incremental transcript readers), `discovery.py` (process/TTY inspection), and `terminals.py` (terminal focus verification).
+  - `Sources/` (Swift 5, AppKit, SwiftUI): Floating orb, quick overview panel, menu bar popover, session center, settings, terminal navigation, and software update checks.
+  - `Resources/` (POSIX shell launcher, Python 3.9+ stdlib, JavaScript/TypeScript observer plugins & AppleScript): `focalwisp` (Python runtime probe & non-blocking hook wrapper), `bridge.py` (5-second diff-only NDJSON watcher, hook install/disconnect/callback, incremental transcript readers), `discovery.py` (process/TTY inspection), `terminals.py` (terminal focus verification), `agent_hooks.py` / `agent_sessions.py` / `session_cache.py` / `zstd_reader.py` (per-client hook installers, local session readers, snapshot cache, and Zstandard decoding), and managed observer plugins (`observer.js`, `opencode.js`, `opencode-v2.js`, `pi.ts`).
   - Local state directory: `~/Library/Application Support/FocalWisp` (override with `FOCALWISP_DATA_DIR`).
 
 ---
@@ -200,6 +200,7 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Localizati
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Tests/SessionPresentationTests.swift -o /tmp/focalwisp-presentation-tests && /tmp/focalwisp-presentation-tests
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/OrbMotion.swift Tests/OrbMotionTests.swift -o /tmp/focalwisp-motion-tests && /tmp/focalwisp-motion-tests
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Sources/TerminalNavigation.swift Tests/TerminalTargetTests.swift -o /tmp/focalwisp-terminal-tests && /tmp/focalwisp-terminal-tests
+swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/UpdateChecker.swift Tests/UpdateCheckerTests.swift -o /tmp/focalwisp-updates-tests && /tmp/focalwisp-updates-tests
 
 # 3. Live window lifecycle, drag/resize, localization, and overlay scrollbar regression
 ./scripts/test-windows.sh

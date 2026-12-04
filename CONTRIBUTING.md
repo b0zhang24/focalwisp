@@ -4,7 +4,7 @@ Thank you for your interest in contributing to **FocalWisp**!
 
 ## Development Workflow
 
-1. Fork the repository and create your branch from `develop` (do not commit or push directly to `main`).
+1. Fork the repository and create your branch from `main` (do not commit or push directly to `main`).
 2. Enable the repository Git hooks so branch protection and local `docs/` exclusion work automatically:
    ```sh
    git config --local core.hooksPath .githooks

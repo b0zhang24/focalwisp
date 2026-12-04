@@ -4,7 +4,7 @@
 
 **面向 macOS 的原生本地 AI 会话悬浮球与速览面板。**
 
-FocalWisp 将分散在多个终端与桌面应用中的并行 AI 会话汇聚到一颗半透明悬浮水珠中——让你一眼看清哪些任务在等待审批、哪些刚刚完成、哪些仍在运行，并支持一键精准回到原分屏或原对话。
+FocalWisp 将分散在多个终端与桌面应用中的并行 AI 会话汇聚到一颗半透明的圆形悬浮球中——让你一眼看清哪些任务在等待审批、哪些刚刚完成、哪些仍在运行，并支持一键精准回到原分屏或原对话。
 
 <p>
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="License: MIT" height="20">
@@ -14,7 +14,7 @@ FocalWisp 将分散在多个终端与桌面应用中的并行 AI 会话汇聚到
 </p>
 
 <p>
-  <img src="assets/preview-zh.png" alt="FocalWisp 速览面板、菜单栏弹层与悬浮水珠预览" width="860">
+  <img src="assets/preview-zh.png" alt="FocalWisp 速览面板、菜单栏弹层与圆形悬浮球预览" width="860">
 </p>
 
 ---
@@ -23,7 +23,7 @@ FocalWisp 将分散在多个终端与桌面应用中的并行 AI 会话汇聚到
 
 当你同时在多个终端分屏和桌面窗口里运行 **Claude Code**、**Codex**、**Antigravity** 等 AI 编程代理时，很容易陷入反复切窗检查的割裂感：不知道哪一条正在等你审批权限、哪一条已经跑完可以验收、哪一条还在后台执行。
 
-**FocalWisp** 用一颗安静、纯本地的桌面水珠让你保持专注：
+**FocalWisp** 用一颗安静、本地优先的桌面悬浮球让你保持专注：
 - **平时不打扰**：轻巧悬浮在桌面一角，通过三色角标一眼看清全局状态；
 - **不错过任何待办与完成**：待审批与待回答最优先提示，已完成的任务逐条跟踪，不误清未读；
 - **点击直达现场**：点击任意会话卡片即可聚焦回对应的终端分屏、标签页或桌面应用。
@@ -32,12 +32,12 @@ FocalWisp 将分散在多个终端与桌面应用中的并行 AI 会话汇聚到
 
 ## 核心特性
 
-### 1. 灵动水珠悬浮球与三色角标
+### 1. 圆形悬浮球与三色角标
 - **高优状态角标**：
   - **橙色**：等待审批或回答的会话（最高优先级）。
   - **绿色**：已完成但尚未查看的会话。
   - **蓝色**：正在运行的会话（无待处理任务时显示在顶部）。
-- **圆润水珠光学与软弹手感**：静置为圆润饱满的水珠形态，具备底部焦散月牙光与双高光视差；悬停时表面软倾跟随、按压铺开并荡起水波涟漪、拖动拉伸、松手 Q 弹回颤。
+- **圆形光学与软弹手感**：静置为正圆形态，具备底部焦散月牙光与双高光视差；悬停时表面软倾跟随、按压铺开并荡起涟漪、拖动拉伸、松手 Q 弹回颤。
 - **低功耗帧率调度**：静置流光按约 6 fps 运行，悬停/按压/拖动切至 60 fps，松手离开 650 ms 后回落；窗口被遮挡或开启 macOS「减少动态效果」时自动暂停动画。
 - **多屏自由摆放**：可拖动至任意显示器的可用区域并按比例记住位置；速览面板自动在空间充足的一侧贴边展开。
 
@@ -159,7 +159,7 @@ open build/FocalWisp.app
 | macOS 26+ 且构建 SDK 支持 Liquid Glass | 悬浮球默认采用原生液态玻璃；「设置 → 外观」提供独立的「液态玻璃」开关（默认关闭），开启后会话面板和菜单栏弹层启用 `glassEffect(.clear.tint(...), in:)` |
 | macOS 14 / 15，或旧 SDK 构建 | 自动降级为磨砂材质并隐藏液态玻璃开关，完整保留交互与动效 |
 | 系统开启「减少透明度」 | 切换为高对比实色底，确保文字与角标清晰可读 |
-| 系统开启「减少动态效果」 | 停止水珠形变、涟漪与流光，面板改用简短淡入淡出 |
+| 系统开启「减少动态效果」 | 停止悬浮球形变、涟漪与流光，面板改用简短淡入淡出 |
 
 ---
 
@@ -173,8 +173,8 @@ FocalWisp 采用**零第三方依赖、会话数据完全本地处理**设计：
   - 写入客户端 hooks 时使用文件锁 + 原子替换，自动备份原文件至 `~/Library/Application Support/FocalWisp/` 并保留用户已有配置；
   - Hook 回调通过 `Resources/focalwisp` 启动器执行（隔离外部 `PYTHONHOME`/`PYTHONPATH`、限时探测运行时、异常始终安全退出 0），绝不阻断宿主的权限审批流程。
 - **目录职责**：
-  - `Sources/`（Swift 5 + AppKit + SwiftUI）：悬浮球、速览浮窗、菜单栏弹层、会话中心、设置与终端定位；
-  - `Resources/`（POSIX Shell 启动器 + Python 3.9+ 标准库 + AppleScript）：`focalwisp`（Python 运行时探测与零阻断 hook 封装）、`bridge.py`（5 秒增量 NDJSON 采集、hooks 安装/卸载/回调、增量日志解析）、`discovery.py`（进程/TTY 发现）、`terminals.py`（终端聚焦与校验）；
+  - `Sources/`（Swift 5 + AppKit + SwiftUI）：悬浮球、速览浮窗、菜单栏弹层、会话中心、设置、终端定位与软件更新检查；
+  - `Resources/`（POSIX Shell 启动器 + Python 3.9+ 标准库 + JavaScript/TypeScript 观察插件 + AppleScript）：`focalwisp`（Python 运行时探测与零阻断 hook 封装）、`bridge.py`（5 秒增量 NDJSON 采集、hooks 安装/卸载/回调、增量日志解析）、`discovery.py`（进程/TTY 发现）、`terminals.py`（终端聚焦与校验）、`agent_hooks.py` / `agent_sessions.py` / `session_cache.py` / `zstd_reader.py`（各客户端 hooks 安装、本地会话读取、快照缓存与 Zstandard 解码）以及受管观察插件（`observer.js`、`opencode.js`、`opencode-v2.js`、`pi.ts`）；
   - 本地数据目录：`~/Library/Application Support/FocalWisp`（可通过环境变量 `FOCALWISP_DATA_DIR` 指定）。
 
 ---
@@ -200,6 +200,7 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Localizati
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Tests/SessionPresentationTests.swift -o /tmp/focalwisp-presentation-tests && /tmp/focalwisp-presentation-tests
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/OrbMotion.swift Tests/OrbMotionTests.swift -o /tmp/focalwisp-motion-tests && /tmp/focalwisp-motion-tests
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Sources/TerminalNavigation.swift Tests/TerminalTargetTests.swift -o /tmp/focalwisp-terminal-tests && /tmp/focalwisp-terminal-tests
+swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/UpdateChecker.swift Tests/UpdateCheckerTests.swift -o /tmp/focalwisp-updates-tests && /tmp/focalwisp-updates-tests
 
 # 3. 真实窗口生命周期、拖动、缩放与滚动条回归
 ./scripts/test-windows.sh

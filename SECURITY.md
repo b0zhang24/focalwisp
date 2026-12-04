@@ -13,7 +13,7 @@ FocalWisp processes session data locally and uses no third-party runtime depende
 
 ## Supported Versions
 
-Security fixes are applied to the latest release on `main` / `develop`.
+Security fixes are applied to the latest release on `main`.
 
 | Version | Supported |
 | :--- | :--- |

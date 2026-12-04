@@ -61,7 +61,7 @@ FocalWisp 是一款原生 macOS（macOS 14.0+，Universal 2 `arm64` + `x86_64`�
 ## 4. 关键开发约束与不变量（修改代码必读）
 
 ### 4.1 Git 分支与钩子（`.githooks/`）
-- 日常开发必须在 **`develop`** 分支进行；本地已配置 `core.hooksPath = .githooks`：
+- 日常开发基于 **`main`** 开分支进行（`main` 不直接提交或推送，只接受合并）；本地已配置 `core.hooksPath = .githooks`：
   - `pre-commit` 会拦截在 `main` 上直接提交，并拦截任何层级 `**/docs/**` 进入暂存区（`docs/` 仅供本地使用，已写入 `.gitignore`）。
   - `pre-push` 会拦截直接推送 `main`。
 - 切勿在 `~/Documents/` 等 Spotlight 索引目录中保留多份 `FocalWisp.app` 构建产物，否则会在启动台与聚焦搜索中产生重复图标。
