@@ -232,7 +232,11 @@ struct CompletionTrackerTests {
     func feed(_ records: [Session]) {
       store.accept(Feed(sessions: records, claude: false, codex: false, issues: []))
     }
-    feed([first, second])
+    let cli = session("antigravity-cli", .done, 2, kind: "iterm")
+    feed([first, second, cli])
+    precondition(store.isCompletionUnread(cli))
+    try await store.reveal(cli) { target in precondition(target.kind == "iterm") }
+    precondition(!store.isCompletionUnread(cli))
     do {
       try await store.reveal(first) { _ in throw TestFailure.navigation }
       preconditionFailure("打开 Antigravity 失败时应保留提醒")
@@ -241,8 +245,10 @@ struct CompletionTrackerTests {
     try await store.reveal(first) { target in
       precondition(target.kind == "antigravity" && target.value == first.id)
     }
-    precondition(store.unreadCompletions == 1 && store.bucket(for: first) == .viewed)
-    precondition(store.isCompletionUnread(second), "点击一条不能清除其他 Antigravity 提醒")
+    precondition(store.isCompletionUnread(first) && store.isCompletionUnread(second),
+                 "打开 Antigravity 应用应保留两条会话的未读提醒")
+    store.markViewed(first)
+    precondition(store.bucket(for: first) == .viewed && store.isCompletionUnread(second))
     feed([first, second])
     try await store.reveal(first) { _ in }
     precondition(store.unreadCompletions == 1, "重复采集和点击不能恢复或多减提醒")
@@ -250,15 +256,17 @@ struct CompletionTrackerTests {
     let next = session(first.id, .done, 3, kind: "antigravity")
     try await store.reveal(first) { _ in feed([next, second]) }
     precondition(store.isCompletionUnread(next), "旧一轮的点击不能确认新一轮完成")
-    try await store.reveal(next) { _ in }
+    store.markViewed(second)
     let restored = Store(defaults: defaults, now: 300)
     restored.accept(Feed(sessions: [next, second], claude: false, codex: false, issues: []))
-    precondition(restored.unreadCompletions == 1 && restored.bucket(for: next) == .viewed)
+    precondition(restored.isCompletionUnread(next) && restored.bucket(for: second) == .viewed)
     restored.accept(Feed(sessions: [], claude: false, codex: false, issues: []))
-    try await restored.reveal(second) { _ in }
+    try await restored.reveal(next) { _ in }
+    precondition(restored.isCompletionUnread(next))
+    restored.markViewed(next)
     precondition(restored.unreadCompletions == 0 && restored.sessions.isEmpty,
                  "采集已缺失的提醒确认后应立即移出列表")
-    print("Antigravity 点击逐条确认、失败保留、重复点击和重启回归通过")
+    print("Antigravity 打开应用保留未读、精确跳转、手动已读和重启回归通过")
   }
 
   @MainActor private static func testColdStart() async throws {
@@ -284,7 +292,7 @@ struct CompletionTrackerTests {
     let completed = session(running.id, .done, 101, kind: "antigravity")
     feed(store, historical + [completed])
     precondition(store.unreadCompletions == 1 && store.isCompletionUnread(completed))
-    try await store.reveal(completed) { _ in }
+    store.markViewed(completed)
     let resumed = session(historical[0].id, .running, 102, kind: "antigravity")
     feed(store, Array(historical.dropFirst()) + [completed, resumed])
     precondition(store.runningCount == 1, "历史会话开始新一轮后应纳入跟踪")

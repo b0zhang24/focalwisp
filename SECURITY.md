@@ -2,9 +2,10 @@
 
 ## Local-Only Design
 
-FocalWisp is designed to run **100% locally** with zero third-party dependencies, zero remote servers, and zero telemetry:
+FocalWisp processes session data locally and uses no third-party runtime dependencies or telemetry.
 
-- **No network requests**: Session discovery, transcript parsing, hook storage, and terminal focus run entirely on your Mac.
+- **Local session processing**: Session discovery, transcript parsing, hook storage, and terminal focus run entirely on your Mac.
+- **Software updates**: The app optionally requests public release metadata from GitHub. Requests contain no session or project data. Download links point to the release’s Universal 2 DMG in the official repository and open in the default browser.
 - **Read-only external access**: External client databases (Codex and Antigravity local indexes) are opened read-only (`?mode=ro`).
 - **Safe hook management**: Installing or removing hooks acquires a file lock, backs up the existing configuration file into `~/Library/Application Support/FocalWisp/`, preserves unrelated tool hooks, and writes atomically.
 - **Non-blocking observer contract**: Hook callbacks execute through `Resources/focalwisp`, isolate `PYTHONHOME`/`PYTHONPATH`, enforce bounded interpreter probe timeouts, and always exit cleanly without interrupting host approval prompts.

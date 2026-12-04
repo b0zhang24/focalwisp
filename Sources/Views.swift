@@ -423,7 +423,10 @@ struct ConnectionView: View {
 }
 
 struct SettingsView: View {
+  static var height: CGFloat { LiquidGlassSupport.available ? 650 : 580 }
   @ObservedObject var state: WindowState
+  @ObservedObject var updates: UpdateChecker
+  let download: (ReleaseDownload) -> Void
   let apply: () -> Void
 
   var body: some View {
@@ -467,7 +470,27 @@ struct SettingsView: View {
       } header: {
         Text(L10n.text("外观"))
       }
-    }.formStyle(.grouped).frame(width: 480, height: LiquidGlassSupport.available ? 520 : 450)
+      Section {
+        Toggle(L10n.text("自动检查更新"), isOn: $updates.automatic).toggleStyle(.switch)
+        HStack {
+          Text(L10n.format("当前版本 %@", updates.installed))
+          Spacer()
+          Button(L10n.text("检查更新")) { updates.check(manual: true) }
+            .disabled(updates.status == .checking)
+        }
+        switch updates.status {
+        case .idle: EmptyView()
+        case .checking: Text(L10n.text("正在检查更新…"))
+        case .current: Text(L10n.text("已是最新正式版。"))
+        case .noRelease: Text(L10n.text("暂未找到可下载的公开正式版。"))
+        case .failed: Text(L10n.text("更新检查失败，请稍后重试。"))
+        case .available(let update):
+          Button(L10n.format("下载 FocalWisp %@", update.version)) { download(update) }
+        }
+      } header: {
+        Text(L10n.text("软件更新"))
+      }
+    }.formStyle(.grouped).frame(width: 480, height: Self.height)
       .onChange(of: state.showOrb) { apply() }
       .onChange(of: state.showMenuBar) { apply() }
       .onChange(of: state.theme) { apply() }

@@ -593,7 +593,7 @@ enum Bridge {
   }
   func reveal(_ session: Session, using open: (Target) async throws -> Void) async throws {
     try await open(session.target)
-    guard session.target.opensSession || session.target.kind == "antigravity" else { return }
+    guard session.target.opensSession else { return }
     markViewed(session)
   }
   private func failed(_ message: String) { issue = message }

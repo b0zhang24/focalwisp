@@ -62,11 +62,12 @@ enum L10n {
       return String(
         format: text("已写入 %@ 的本地 hooks。新会话会加载配置；如客户端提示信任，请检查后确认。", language: language), agent)
     }
-    var result = message
     for key in ["原 iTerm2 分屏已经关闭。", "cmux 中已找不到原分屏。"] {
-      result = result.replacingOccurrences(of: key, with: text(key, language: language))
+      if message.contains(key) || message.contains(text(key, language: .english)) {
+        return text(key, language: language)
+      }
     }
-    return result
+    return message
   }
 }
 

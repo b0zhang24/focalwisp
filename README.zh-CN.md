@@ -10,7 +10,7 @@ FocalWisp 将分散在多个终端与桌面应用中的并行 AI 会话汇聚到
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="License: MIT" height="20">
   <img src="https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat&amp;logo=apple" alt="macOS 14.0+" height="20">
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%7C%20Intel-4c8bf5?style=flat" alt="Universal 2" height="20">
-  <img src="https://img.shields.io/badge/Privacy-100%25%20Local-2ea44f?style=flat" alt="100% Local" height="20">
+  <img src="https://img.shields.io/badge/Sessions-Local-2ea44f?style=flat" alt="Local session data" height="20">
 </p>
 
 <p>
@@ -87,6 +87,10 @@ open build/FocalWisp.app
 
 > **关于签名与公证**：本地脚本生成的安装包为 ad hoc 签名，尚未经过 Apple 公证。如需对外公开分发并通过标准 Gatekeeper 检查，请使用 Developer ID Application 证书签名并提交 Apple 公证（详见 [Apple 公证文档](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)）。
 
+### 软件更新
+
+应用启动时检查项目的公开 GitHub Releases，之后每天检查一次。新正式版的 Universal 2 DMG 就绪后会弹出提示，点击「下载更新」会在默认浏览器中下载。打开 DMG，将 FocalWisp 拖入「应用程序」即可安装。选择「稍后」后仍可在「设置 → 软件更新」下载，也可手动检查或关闭自动检查。首次从没有检查器的旧版升级时，需要手动安装一次带此功能的版本。
+
 ### 卸载与移除 Hooks
 
 升级覆盖安装**无需**移除 hooks，偏好、会话记录和已有连接都会保留。如需彻底删除应用，请先在「管理连接」中点击对应客户端的 **移除 hooks**，或在终端执行：
@@ -108,7 +112,7 @@ open build/FocalWisp.app
 | **Claude Code** | 在「管理连接」点击 **连接**（合并写入 `~/.claude/settings.json`） | 实时接收审批、待回答、进行中与完成事件；精确回跳原终端分屏后自动标已查看 |
 | **Codex CLI** | 在「管理连接」点击 **连接**（合并写入 `~/.codex/hooks.json`） | 实时接收生命周期 hooks；如 Codex 提示信任 hooks，在客户端中确认即可 |
 | **Codex App** | 零配置自动发现 | 只读读取近 72 小时最多 28 条本地对话与增量日志，通过 `codex://threads/<id>` 精准直达原对话 |
-| **Antigravity App** | 零配置自动发现；亦可在「管理连接」一键接入 `~/.gemini/config/hooks.json` | 只读读取本地对话索引与增量日志（自动过滤子 Agent）；hooks 仅写入独立 `"focalwisp"` 块并保留其他工具配置。点击打开应用后标已查看，亦支持右键「标记已查看」 |
+| **Antigravity App** | 零配置自动发现；亦可在「管理连接」一键接入 `~/.gemini/config/hooks.json` | 只读读取本地对话索引与增量日志（自动过滤子 Agent）；hooks 仅写入独立 `"focalwisp"` 块并保留其他工具配置。点击打开应用后保留未读。右键该会话并选择「标记已查看」可清除提醒。 |
 | **Pi** | 在「管理连接」中点击「连接」 | 本地扩展报告运行和整轮结束（Pi 0.80.4+）。0.84.4+ 还支持扩展对话框的待回答提醒。 |
 | **OpenCode** | V1 的 SQLite 会话自动发现，实时事件需点击「连接」 | V1 和 V2 插件均支持运行、结束、待审批和待回答。跨大版本升级后需重新连接。共享服务的事件无法确定发起请求的终端分屏。 |
 | **GitHub Copilot CLI / Gemini CLI / Cursor** | 在「管理连接」中连接对应客户端 | Copilot 支持轮次、审批和提问，Gemini 支持轮次和工具审批，Cursor 支持提交提问和本轮结束。 |
@@ -138,7 +142,7 @@ open build/FocalWisp.app
 | **kitty** | 通过 `KITTY_WINDOW_ID` 与 `KITTY_LISTEN_ON` 本地 Unix socket 定位分屏（需自行开启本地远程控制） |
 | **Warp** | 支持激活应用窗口；不自动消除未查看状态，可右键「标记已查看」 |
 
-> 仅在精确定位成功（或成功打开 Antigravity App）时自动清除未读提醒。运行在 `tmux`、`screen`、`zellij` 或 SSH 内的会话仅激活外层终端窗口，不承诺定位内部嵌套分屏。
+> 跳转成功定位到具体会话时，才会自动清除该会话的未读提醒。运行在 `tmux`、`screen`、`zellij` 或 SSH 内的会话仅激活外层终端窗口，不承诺定位内部嵌套分屏。
 
 已查看会话在本轮结束满 72 小时后移出列表。状态未知的会话连续 72 小时没有活动且原进程已退出时移出。满 7 天的未读完成记录存入本地 SQLite，展开「更早的未读」可每页查看 20 条，也可以整组标为已读。同一会话开始新一轮时会重新出现。
 
@@ -161,9 +165,9 @@ open build/FocalWisp.app
 
 ## 隐私与本地架构
 
-FocalWisp 采用**零第三方依赖、100% 纯本地运行**设计：
+FocalWisp 采用**零第三方依赖、会话数据完全本地处理**设计：
 
-- **无服务端、无遥测、无网络上传**：全部会话采集、日志解析与持久化均在本机完成。
+- **无服务端、无遥测、无网络上传**：全部会话采集、日志解析与持久化均在本机完成。软件更新检查向 GitHub 匿名请求公开发行信息。
 - **只读与非侵入写入**：
   - 所有外部桌面索引数据库均以只读模式（`?mode=ro`）访问；
   - 写入客户端 hooks 时使用文件锁 + 原子替换，自动备份原文件至 `~/Library/Application Support/FocalWisp/` 并保留用户已有配置；

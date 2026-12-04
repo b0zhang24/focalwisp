@@ -46,6 +46,36 @@ struct WindowLifecycleTests {
     print("Python 缺失提示和自动恢复回归通过")
   }
 
+  @MainActor static func checkUpdatePrompt(_ controller: Controller) async {
+    let update = ReleaseDownload(tag: "v0.2.0", newerThan: "0.1.4")!
+    var opened: [URL] = []
+    let original = controller.openUpdateURL
+    controller.openUpdateURL = { opened.append($0); return true }
+    defer {
+      controller.openUpdateURL = original
+      controller.settings.close()
+    }
+    controller.openSettings()
+    for response in [NSApplication.ModalResponse.alertSecondButtonReturn, .alertFirstButtonReturn] {
+      precondition(controller.settings.isVisible)
+      controller.updates.offer?(update)
+      for _ in 0..<100 where controller.settings.attachedSheet == nil {
+        try? await Task.sleep(nanoseconds: 20_000_000)
+      }
+      guard let sheet = controller.settings.attachedSheet else { preconditionFailure("Missing update prompt") }
+      precondition(!controller.handleEscape() && controller.settings.isVisible)
+      controller.settings.endSheet(sheet, returnCode: response)
+      for _ in 0..<100 where controller.settings.attachedSheet != nil {
+        try? await Task.sleep(nanoseconds: 20_000_000)
+      }
+      if response == .alertFirstButtonReturn {
+        for _ in 0..<100 where opened.isEmpty { try? await Task.sleep(nanoseconds: 20_000_000) }
+      }
+      precondition(opened == (response == .alertFirstButtonReturn ? [update.url] : []))
+    }
+    print("Update prompt opens the official DMG only for Download Update")
+  }
+
   @MainActor static func runTests() async {
     let domain = Bundle.main.bundleIdentifier!
     UserDefaults.standard.removePersistentDomain(forName: domain)
@@ -69,11 +99,21 @@ struct WindowLifecycleTests {
       controller.settings.orderOut(nil)
       controller.closeMenuPanel()
     }
+    await checkUpdatePrompt(controller)
     precondition(controller.quick.delegate === controller)
     let preferred = NSSize(width: 580, height: 500)
     controller.quick.setContentSize(preferred)
     precondition(controller.quickSize == preferred)
-    controller.positionQuick(NSRect(x: 0, y: 0, width: 340, height: 320))
+    for screen in NSScreen.screens {
+      let bounds = screen.visibleFrame
+      let frame = NSRect(x: bounds.minX + 12.35, y: bounds.minY + 10.65, width: 340, height: 320)
+      controller.positionQuick(frame, on: screen)
+      let pixels = screen.convertRectToBacking(controller.quick.frame)
+      for edge in [pixels.minX, pixels.minY, pixels.maxX, pixels.maxY] {
+        precondition(abs(edge - edge.rounded()) < 0.001, "速览面板边缘应对齐目标屏幕的像素")
+      }
+      precondition(abs(controller.quick.frame.minX - frame.minX) <= 1 / screen.backingScaleFactor)
+    }
     precondition(controller.quickSize == preferred, "适配小屏不能覆盖手动尺寸")
     controller.position()
     precondition(controller.quick.frame.size == preferred)
@@ -300,6 +340,8 @@ struct WindowLifecycleTests {
     precondition(L10n.generated("审批 · echo '你好'") == "Approval · echo '你好'")
     precondition(L10n.generated("cmux · 通知接口仅允许 cmux 内进程访问").contains("only accepts"))
     precondition(L10n.generated("诊断用户原始问题") == "诊断用户原始问题")
+    precondition(L10n.generated("/Applications/FocalWisp.app/Contents/Resources/focus-cmux.applescript:314:330: execution error: cmux 中已找不到原分屏。 (-2700)") ==
+      L10n.text("cmux 中已找不到原分屏。"))
     precondition(
       L10n.generated("已写入 Claude Code 的本地 hooks。新会话会加载配置；如客户端提示信任，请检查后确认。").hasPrefix(
         "Hooks configured for Claude Code."))
@@ -360,7 +402,7 @@ struct WindowLifecycleTests {
     precondition(controller.windowState.usesLiquidGlass == LiquidGlassSupport.available)
     controller.openSettings()
     try? await Task.sleep(nanoseconds: 250_000_000)
-    precondition(controller.settings.contentView!.frame.height == (LiquidGlassSupport.available ? 520 : 450))
+    precondition(controller.settings.contentView!.frame.height == SettingsView.height)
     func capturePreview(_ window: NSWindow, name: String, composited: Bool = false) {
       guard let directory = ProcessInfo.processInfo.environment["FOCALWISP_UI_PREVIEW_DIR"] else { return }
       try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)

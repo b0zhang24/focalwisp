@@ -28,6 +28,7 @@ jobs:
           swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Tests/SessionPresentationTests.swift -o "$tmp/presentation" && "$tmp/presentation"
           swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/OrbMotion.swift Tests/OrbMotionTests.swift -o "$tmp/motion" && "$tmp/motion"
           swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/Localization.swift Sources/Model.swift Sources/CompletionTracker.swift Sources/TerminalNavigation.swift Tests/TerminalTargetTests.swift -o "$tmp/terminal" && "$tmp/terminal"
+          swiftc -swift-version 5 -target "$arch-apple-macos14.0" Sources/UpdateChecker.swift Tests/UpdateCheckerTests.swift -o "$tmp/updates" && "$tmp/updates"
 
       - name: Build Universal 2 app (default)
         run: |

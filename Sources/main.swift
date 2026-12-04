@@ -164,6 +164,8 @@ struct MainView: View {
 
 @MainActor final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
   let store = Store()
+  let updates = UpdateChecker()
+  var openUpdateURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
   let orbMotion = OrbMotion()
   let quickMotion = QuickMotion()
   var quickPresented = false
@@ -245,7 +247,7 @@ struct MainView: View {
           windowState: windowState, store: store, collapse: { self.openQuick() },
           jump: { self.jump($0) }, settings: { self.openSettings() })))
     settings = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 480, height: LiquidGlassSupport.available ? 520 : 450),
+      contentRect: NSRect(x: 0, y: 0, width: 480, height: SettingsView.height),
       styleMask: [.titled, .closable], backing: .buffered, defer: false)
     settings.title = L10n.text("FocalWisp 设置")
     settings.isReleasedWhenClosed = false
@@ -253,7 +255,8 @@ struct MainView: View {
     settings.delegate = self
     settings.contentView = NSHostingView(
       rootView: LanguageRoot(
-        content: SettingsView(state: windowState, apply: { self.applyPreferences() })))
+        content: SettingsView(state: windowState, updates: updates, download: { [weak self] in self?.downloadUpdate($0) },
+                              apply: { self.applyPreferences() })))
     menuPanel = panel(Self.menuPanelSize, nonactivating: true)
     menuPanel.isMovable = false
     menuPanel.level = .popUpMenu
@@ -292,7 +295,37 @@ struct MainView: View {
     position()
     updateOrbVisibility()
     store.watch()
+    updates.offer = { [weak self] in self?.offerUpdate($0) }
+    updates.start()
   }
+
+  private func offerUpdate(_ update: ReleaseDownload) {
+    let alert = NSAlert()
+    alert.messageText = L10n.format("FocalWisp %@ 可供更新", update.version)
+    alert.informativeText = L10n.format("当前版本为 %@。下载后，打开 DMG 并将 FocalWisp 拖入“应用程序”。", updates.installed)
+    alert.addButton(withTitle: L10n.text("下载更新"))
+    alert.addButton(withTitle: L10n.text("稍后")).keyEquivalent = "\u{1b}"
+    let windows = [settings, dashboard].compactMap { $0 }.filter {
+      $0.isVisible && !$0.isMiniaturized && $0.attachedSheet == nil
+    }
+    if let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first {
+      alert.beginSheetModal(for: window) { [weak self] response in
+        if response == .alertFirstButtonReturn { self?.downloadUpdate(update) }
+      }
+    } else {
+      NSApp.activate(ignoringOtherApps: true)
+      if alert.runModal() == .alertFirstButtonReturn { downloadUpdate(update) }
+    }
+  }
+
+  private func downloadUpdate(_ update: ReleaseDownload) {
+    guard !openUpdateURL(update.url) else { return }
+    let alert = NSAlert()
+    alert.messageText = L10n.text("无法打开下载链接")
+    alert.informativeText = update.url.absoluteString
+    alert.runModal()
+  }
+
   func configureMenu() {
     menu.removeAllItems()
     for (label, sel) in [
@@ -401,6 +434,7 @@ struct MainView: View {
   }
 
   @discardableResult func handleEscape() -> Bool {
+    if NSApp.modalWindow != nil || NSApp.keyWindow?.isSheet == true || settings.attachedSheet != nil { return false }
     if menuPanel.isVisible {
       closeMenuPanel()
     } else if settings.isVisible {
@@ -457,35 +491,35 @@ struct MainView: View {
   }
   @objc func relayout() { position() }
   func position() {
-    guard let frame = screen?.visibleFrame else { return }
+    guard let screen else { return }
+    let frame = screen.visibleFrame
     let size = orb.frame.size
     let origin =
       placement?.origin(size: size, in: frame)
       ?? OrbPlacement.legacyOrigin(
         corner: UserDefaults.standard.string(forKey: "corner") ?? "br", size: size, in: frame)
     orb.setFrameOrigin(origin)
-    if let quickPlacement,
+    if let quickPlacement {
       let target = NSScreen.screens.first(where: { identifier($0) == quickPlacement.screenID }) ?? screen
-    {
       positionQuick(OrbPlacement.panelFrame(
         at: quickPlacement.origin(size: quickSize, in: target.visibleFrame),
-        size: quickSize, in: target.visibleFrame))
+        size: quickSize, in: target.visibleFrame), on: target)
       return
     }
-    positionQuick(OrbPlacement.panelFrame(near: orb.frame, size: quickSize, in: frame))
+    positionQuick(OrbPlacement.panelFrame(near: orb.frame, size: quickSize, in: frame), on: screen)
   }
 
-  func positionQuick(_ frame: NSRect) {
+  func positionQuick(_ frame: NSRect, on screen: NSScreen) {
     positioningQuick = true
     defer { positioningQuick = false }
-    quick.setFrame(frame, display: true)
+    quick.setFrame(screen.backingAlignedRect(frame, options: .alignAllEdgesNearest), display: true)
   }
   func placeQuick(_ frame: NSRect) {
     guard let target = quick.screen ?? screen else { return }
     let clamped = OrbPlacement.panelFrame(at: frame.origin, size: frame.size, in: target.visibleFrame)
-    positionQuick(clamped)
+    positionQuick(clamped, on: target)
     let next = OrbPlacement(
-      origin: clamped.origin, size: clamped.size, bounds: target.visibleFrame,
+      origin: quick.frame.origin, size: quick.frame.size, bounds: target.visibleFrame,
       screenID: identifier(target))
     quickPlacement = next
     if let data = try? JSONEncoder().encode(next) {
@@ -760,6 +794,7 @@ struct MainView: View {
     NSError(domain: "FocalWisp", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
   }
   func applicationWillTerminate(_ notification: Notification) {
+    updates.stop()
     quickTransition?.cancel()
     store.stop()
   }

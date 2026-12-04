@@ -176,3 +176,17 @@
 "本组已读" = "Mark group as read";
 "上一页" = "Previous page";
 "下一页" = "Next page";
+"FocalWisp %@ 可供更新" = "FocalWisp %@ is available";
+"当前版本为 %@。下载后，打开 DMG 并将 FocalWisp 拖入“应用程序”。" = "You’re using version %@. After downloading, open the DMG and drag FocalWisp into Applications.";
+"下载更新" = "Download Update";
+"稍后" = "Later";
+"无法打开下载链接" = "Couldn’t open the download link";
+"自动检查更新" = "Automatically check for updates";
+"当前版本 %@" = "Current version %@";
+"检查更新" = "Check for Updates";
+"正在检查更新…" = "Checking for updates…";
+"已是最新正式版。" = "You’re using the latest stable version.";
+"暂未找到可下载的公开正式版。" = "No public release is available to download yet.";
+"更新检查失败，请稍后重试。" = "Couldn’t check for updates. Try again later.";
+"下载 FocalWisp %@" = "Download FocalWisp %@";
+"软件更新" = "Software Updates";

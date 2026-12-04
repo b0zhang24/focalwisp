@@ -10,7 +10,7 @@ FocalWisp gathers your parallel AI sessions across terminals and desktop apps in
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="License: MIT" height="20">
   <img src="https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat&amp;logo=apple" alt="macOS 14.0+" height="20">
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%7C%20Intel-4c8bf5?style=flat" alt="Universal 2" height="20">
-  <img src="https://img.shields.io/badge/Privacy-100%25%20Local-2ea44f?style=flat" alt="100% Local" height="20">
+  <img src="https://img.shields.io/badge/Sessions-Local-2ea44f?style=flat" alt="Local session data" height="20">
 </p>
 
 <p>
@@ -87,6 +87,10 @@ Open the DMG, drag `FocalWisp.app` into **Applications**, and launch it from the
 
 > **Signing & Notarization**: Local builds use ad hoc signing and are not notarized by Apple. For public distribution that passes standard Gatekeeper checks, sign with a Developer ID Application certificate and notarize via Apple's notary service (see [Notarizing macOS Software](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)).
 
+### Software updates
+
+FocalWisp checks the project's public GitHub Releases on launch and then daily. When a newer stable version has a Universal 2 DMG, **Download Update** opens the installer download in your default browser. Open the DMG and drag FocalWisp into Applications. Choosing **Later** keeps the download available in **Settings → Software Updates**, where you can also check manually or turn off automatic checks. For the first upgrade from a build without the checker, install a build with this feature manually.
+
 ### Uninstalling & Removing Hooks
 
 Upgrading does **not** require removing hooks—your preferences, history, and existing connections are preserved automatically. Before deleting the app completely, click **Remove Hooks** for connected clients in *Manage Connections*, or run:
@@ -108,7 +112,7 @@ This removes only FocalWisp's hook entries while preserving all other client hoo
 | **Claude Code** | Click **Connect** in *Manage Connections* (merges into `~/.claude/settings.json`) | Live approval, reply-needed, running, and completion events; clears unread after precise terminal pane focus |
 | **Codex CLI** | Click **Connect** in *Manage Connections* (merges into `~/.codex/hooks.json`) | Live lifecycle hooks; confirm any client trust prompt in Codex if shown |
 | **Codex App** | Automatic (zero config) | Read-only discovery of up to 28 recent local chats (past 72 hours) with incremental transcript parsing; opens exact chats via `codex://threads/<id>` |
-| **Antigravity App** | Automatic (zero config), plus optional one-click hooks in *Manage Connections* (`~/.gemini/config/hooks.json`) | Read-only local index & incremental transcript parsing (excluding subagents); hooks write only an isolated `"focalwisp"` block while preserving existing tool blocks. Clicking opens the app and marks viewed (also supports right-click **Mark as viewed**) |
+| **Antigravity App** | Automatic (zero config), plus optional one-click hooks in *Manage Connections* (`~/.gemini/config/hooks.json`) | Read-only local index & incremental transcript parsing (excluding subagents); hooks write only an isolated `"focalwisp"` block while preserving existing tool blocks. Clicking opens the app and keeps the completion unread. Right-click the session and choose **Mark as viewed** to clear its badge. |
 | **Pi** | Connect in *Manage Connections* | The local extension reports runs and settled turns (Pi 0.80.4+). Pi 0.84.4+ also reports when an extension dialog needs input. |
 | **OpenCode** | Automatic V1 SQLite discovery, plus **Connect** for live events | V1 and V2 plugins report running, completion, permission requests and questions. Reconnect after switching major versions. A shared server does not identify the originating terminal pane. |
 | **GitHub Copilot CLI / Gemini CLI / Cursor** | Connect the client in *Manage Connections* | Copilot reports turns, permission prompts and questions. Gemini reports turns and tool-permission prompts. Cursor reports prompt submission and turn completion. |
@@ -138,7 +142,7 @@ Terminals require no separate setup—once a CLI client is connected, FocalWisp 
 | **kitty** | Focuses split via `KITTY_WINDOW_ID` & `KITTY_LISTEN_ON` local Unix socket (requires kitty local remote control enabled) |
 | **Warp** | Activates the app window; retains unread badge until manually marked viewed via context menu |
 
-> Unread completion badges clear only when precise session focus succeeds (or when opening Antigravity App). Sessions running inside `tmux`, `screen`, `zellij`, or SSH focus the enclosing terminal app rather than nested multiplexer panes.
+> Navigation clears an unread completion badge only when it successfully focuses the specific session. Sessions running inside `tmux`, `screen`, `zellij`, or SSH focus the enclosing terminal app rather than nested multiplexer panes.
 
 Viewed turns leave the list 72 hours after completion. Unknown sessions expire after 72 hours without activity when their process is gone. Unread completions older than 7 days are stored locally in SQLite. Expand Older unread to read 20 at a time or mark the group as read.
 
@@ -161,9 +165,9 @@ Viewed turns leave the list 72 hours after completion. Unknown sessions expire a
 
 ## Privacy & Architecture
 
-FocalWisp is built with **zero third-party dependencies** and runs **100% locally**:
+FocalWisp is built with **zero third-party dependencies** and keeps **all session processing local**:
 
-- **No servers, no telemetry, no network calls**: All discovery, parsing, and persistence stay on your Mac.
+- **Local session data**: Discovery, parsing, and persistence stay on your Mac. Software update checks send an anonymous request to GitHub for public release metadata.
 - **Read-only & non-blocking by design**:
   - External desktop databases are opened strictly read-only (`?mode=ro`);
   - Hook installers acquire a file lock, back up existing configs to `~/Library/Application Support/FocalWisp/`, preserve unrelated hooks, and write atomically;
