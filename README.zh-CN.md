@@ -7,6 +7,7 @@
 FocalWisp 将分散在多个终端与桌面应用中的并行 AI 会话汇聚到一颗半透明的圆形悬浮球中——让你一眼看清哪些任务在等待审批、哪些刚刚完成、哪些仍在运行，并支持一键精准回到原分屏或原对话。
 
 <p>
+  <img src="https://github.com/b0zhang24/focalwisp/actions/workflows/ci.yml/badge.svg" alt="CI" height="20">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="License: MIT" height="20">
   <img src="https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat&amp;logo=apple" alt="macOS 14.0+" height="20">
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%7C%20Intel-4c8bf5?style=flat" alt="Universal 2" height="20">
@@ -61,6 +62,20 @@ FocalWisp 将分散在多个终端与桌面应用中的并行 AI 会话汇聚到
 - **macOS 14.0+**（Universal 2 双架构，原生支持 Apple Silicon 与 Intel Mac）
 - **运行依赖**：本机 **Python 3.9+（包含 `sqlite3`）**（当前应用未内置独立 Python 运行时）。内置的 `focalwisp` 启动器会自动探测 Homebrew Python（`brew install python`，支持 Apple Silicon 与 Intel）及兼容的 Xcode Command Line Tools Python，也支持通过环境变量 `FOCALWISP_PYTHON` 手动指定。
 - **源码构建**：包含 macOS 14+ SDK 的 Xcode Command Line Tools（未安装可执行 `xcode-select --install`）
+
+### 通过 Homebrew 安装
+
+```sh
+brew install --cask b0zhang24/tap/focalwisp
+```
+
+后续升级（无需移除 hooks）：
+
+```sh
+brew upgrade --cask focalwisp
+```
+
+也可以直接从 [GitHub Releases](https://github.com/b0zhang24/focalwisp/releases) 下载 Universal 2 `.dmg` 安装包。
 
 ### 源码构建与启动
 
