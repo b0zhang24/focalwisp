@@ -7,6 +7,7 @@ English | [简体中文](README.zh-CN.md)
 FocalWisp gathers your parallel AI sessions across terminals and desktop apps into a single translucent round orb on your desktop—so you can see what needs approval, what just finished, and what is still running at a glance, then jump straight back to the exact pane or conversation in one click.
 
 <p>
+  <img src="https://github.com/b0zhang24/focalwisp/actions/workflows/ci.yml/badge.svg" alt="CI" height="20">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="License: MIT" height="20">
   <img src="https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat&amp;logo=apple" alt="macOS 14.0+" height="20">
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%7C%20Intel-4c8bf5?style=flat" alt="Universal 2" height="20">
@@ -61,6 +62,20 @@ Running multiple AI coding agents in parallel—**Claude Code**, **Codex**, **An
 - **macOS 14.0+** (Universal 2 binary supporting both Apple silicon and Intel Macs)
 - **Runtime**: Local **Python 3.9+ with `sqlite3`** (FocalWisp does not bundle a standalone Python runtime). The bundled `focalwisp` launcher automatically detects Homebrew Python (`brew install python`, Apple silicon or Intel) and compatible Xcode Command Line Tools Python, and also supports overriding via `FOCALWISP_PYTHON`.
 - **Building from source**: Xcode Command Line Tools with a macOS 14+ SDK (`xcode-select --install`)
+
+### Install with Homebrew
+
+```sh
+brew install --cask b0zhang24/tap/focalwisp
+```
+
+To upgrade later (no need to disconnect hooks):
+
+```sh
+brew upgrade --cask focalwisp
+```
+
+You can also download the Universal 2 `.dmg` directly from [GitHub Releases](https://github.com/b0zhang24/focalwisp/releases).
 
 ### Build & Run from Source
 
