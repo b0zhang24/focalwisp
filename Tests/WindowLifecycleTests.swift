@@ -76,6 +76,26 @@ struct WindowLifecycleTests {
     print("Update prompt opens the official DMG only for Download Update")
   }
 
+  @MainActor static func checkSettingsAboveDashboard(_ controller: Controller) async {
+    controller.openDashboard()
+    try? await Task.sleep(nanoseconds: 120_000_000)
+    precondition(controller.dashboard.isVisible)
+    controller.openSettings()
+    try? await Task.sleep(nanoseconds: 120_000_000)
+    precondition(controller.settings.isVisible && controller.dashboard.isVisible)
+    precondition(controller.settings.level == controller.dashboard.level,
+                 "设置窗口必须与会话中心处于同一层级，否则会被压在下面")
+    let ordered = NSApp.orderedWindows
+    guard let settingsIndex = ordered.firstIndex(of: controller.settings),
+      let dashboardIndex = ordered.firstIndex(of: controller.dashboard)
+    else { preconditionFailure("设置与会话中心都应在窗口列表中") }
+    precondition(settingsIndex < dashboardIndex, "从会话中心打开设置时，设置窗口应位于其上方")
+    controller.settings.close()
+    controller.dashboard.close()
+    try? await Task.sleep(nanoseconds: 120_000_000)
+    print("设置窗口层级回归通过")
+  }
+
   @MainActor static func runTests() async {
     let domain = Bundle.main.bundleIdentifier!
     UserDefaults.standard.removePersistentDomain(forName: domain)
@@ -100,6 +120,7 @@ struct WindowLifecycleTests {
       controller.closeMenuPanel()
     }
     await checkUpdatePrompt(controller)
+    await checkSettingsAboveDashboard(controller)
     precondition(controller.quick.delegate === controller)
     let preferred = NSSize(width: 580, height: 500)
     controller.quick.setContentSize(preferred)

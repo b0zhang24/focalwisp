@@ -251,6 +251,8 @@ struct MainView: View {
       styleMask: [.titled, .closable], backing: .buffered, defer: false)
     settings.title = L10n.text("FocalWisp 设置")
     settings.isReleasedWhenClosed = false
+    // 与会话中心同为浮动层级，否则从会话中心打开设置时会被浮动窗口压在下面。
+    settings.level = .floating
     settings.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     settings.delegate = self
     settings.contentView = NSHostingView(
