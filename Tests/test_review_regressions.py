@@ -244,6 +244,7 @@ class ReviewRegressions(unittest.TestCase):
         for event, prompt in [
             ("UserPromptSubmit", "First request"),
             ("UserPromptSubmit", "Check the newest task"),
+            ("UserPromptSubmit", "<task-notification><task-id>abc</task-id></task-notification>"),
             ("Stop", ""),
         ]:
             payload = {

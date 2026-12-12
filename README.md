@@ -48,7 +48,8 @@ Running multiple AI coding agents in parallel—**Claude Code**, **Codex**, **An
 - **Desktop Session Center (expand from Quick Overview)**: Full search, source and status filtering, adaptive project column with duplicate-directory disambiguation, and a detailed activity timeline—staying cleanly within your current Space without forcing macOS full-screen mode.
 
 ### 3. Calm, Predictable Session Tracking
-- **Per-session read tracking**: Unread completion badges clear only after a successful jump to the source session (or via right-click **Mark as viewed**). Opening, filtering, collapsing panels, or restarting the app never wipes unread reminders.
+- **Attention reminders** disappear when you jump to the exact session or right-click **Mark as viewed**. **Mark all as read** under **Needs attention** hides requests and questions for the sessions matching your filters. This never approves a request or sends a reply. Use **Restore reminders** to bring them back. New requests appear automatically.
+- **Unread completions** clear when you jump to the exact session or right-click **Mark as viewed**. **Mark all as read** in the completed group covers every source, including older unread completions.
 - **Clean first-launch baseline**: On first run, only currently running sessions are ingested—older historical sessions won't flood your unread count. Subsequent completions and resumed rounds appear normally.
 - **Stable running order**: Running sessions keep their initial discovery order (newly discovered sessions appear at the top) so cards never jump around while updating.
 - **User-prompt summaries**: Cards prioritize the latest real user prompt (filtering out injected system context and assistant replies, while extracting text from oversized image-bearing logs).

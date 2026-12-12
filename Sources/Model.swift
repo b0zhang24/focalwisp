@@ -90,14 +90,41 @@ struct Activity: Codable, Equatable {
   let detail: String
   var localizedDetail: String { L10n.generated(detail) }
 }
-struct Session: Codable, Identifiable, Equatable {
-  let id, agent, project, title: String
+struct WaitingRequest: Codable, Equatable {
   let state: Phase
   let detail: String
+  let since: Double
+  var requestID: String? = nil
+  var key: String { "\(state.rawValue)/\(since)/\(requestID ?? "")" }
+}
+struct Session: Codable, Identifiable, Equatable {
+  let id, agent, project, title: String
+  var state: Phase
+  var detail: String
   let target: Target
-  let updated, since: Double
+  let updated: Double
+  var since: Double
   let history: [Activity]
   var hasLiveProcess: Bool? = nil
+  var pendingRequests: [WaitingRequest]? = nil
+  var waitingRequests: [WaitingRequest] {
+    guard state.waiting else { return [] }
+    return pendingRequests ?? [WaitingRequest(state: state, detail: detail, since: since)]
+  }
+
+  func showingUnviewedRequests(_ viewed: [String]) -> Session? {
+    guard state.waiting, !viewed.isEmpty else { return self }
+    let requests = waitingRequests
+    let remaining = requests.filter { !viewed.contains($0.key) }
+    guard remaining.count != requests.count else { return self }
+    guard let first = remaining.first else { return nil }
+    var row = self
+    row.state = first.state
+    row.detail = first.detail
+    row.since = first.since
+    row.pendingRequests = remaining
+    return row
+  }
   var localizedDetail: String { L10n.generated(detail) }
   var localizedTitle: String {
     if id.hasPrefix("process/") && agent == "Antigravity" && title == "Antigravity 工作区" {
@@ -303,12 +330,14 @@ enum Bridge {
   private var orderActivity: [String: Double]
   private var completions: CompletionTracker
   private var observedSessions: [Session] = []
+  private var viewedRequests: [String: [String]]
   private var dismissedUnknownIDs: Set<String>
   private var sessionOrder: [String]
   private let trackingStartedAt: Double
   private let additionalHistoryStartedAt: Double
   private let defaults: UserDefaults
   private static let completionsKey = "completionTracking"
+  private static let viewedRequestsKey = "viewedWaitingRequests"
   private static let dismissedUnknownKey = "dismissedUnknownSessions"
   private static let sessionOrderKey = "sessionDisplayOrder"
   private static let trackingStartedAtKey = "sessionTrackingStartedAt"
@@ -328,6 +357,7 @@ enum Bridge {
     completions = defaults.data(forKey: Self.completionsKey).flatMap {
       try? JSONDecoder().decode(CompletionTracker.self, from: $0)
     } ?? CompletionTracker()
+    viewedRequests = defaults.dictionary(forKey: Self.viewedRequestsKey) as? [String: [String]] ?? [:]
     dismissedUnknownIDs = Set(defaults.stringArray(forKey: Self.dismissedUnknownKey) ?? [])
     sessionOrder = defaults.stringArray(forKey: Self.sessionOrderKey) ?? []
     trackingStartedAt = defaults.object(forKey: Self.trackingStartedAtKey) as? Double ?? now
@@ -365,6 +395,17 @@ enum Bridge {
   var dismissedUnknownCount: Int {
     observedSessions.filter { $0.state == .unknown && dismissedUnknownIDs.contains($0.id) }.count
   }
+  var hasViewedRequests: Bool {
+    observedSessions.contains { session in
+      guard let viewed = viewedRequests[session.id] else { return false }
+      return session.waitingRequests.contains { viewed.contains($0.key) }
+    }
+  }
+  func restoreViewedRequests() {
+    viewedRequests.removeAll()
+    defaults.removeObject(forKey: Self.viewedRequestsKey)
+    updateVisibleSessions()
+  }
   func dismissUnknown(_ items: [Session]) {
     let ids = Set(items.map(\.id))
     dismissedUnknownIDs.formUnion(
@@ -378,8 +419,9 @@ enum Bridge {
     updateVisibleSessions()
   }
   private func updateVisibleSessions() {
-    sessions = completions.includingPending(in: observedSessions).filter {
-      $0.state != .unknown || !dismissedUnknownIDs.contains($0.id)
+    sessions = completions.includingPending(in: observedSessions).compactMap { session in
+      if session.state == .unknown && dismissedUnknownIDs.contains(session.id) { return nil }
+      return session.showingUnviewedRequests(viewedRequests[session.id] ?? [])
     }
     if let selected, sessions.contains(where: { $0.id == selected }) { return }
     if let selected, archivedUnreadCount > 0, (try? archive.pendingSince(selected)) != nil { return }
@@ -530,6 +572,16 @@ enum Bridge {
       dismissedUnknownIDs = dismissed
       defaults.set(dismissed.sorted(), forKey: Self.dismissedUnknownKey)
     }
+    var viewed = viewedRequests.filter { retained.contains($0.key) }
+    for s in observedSessions where s.state != .unknown {
+      guard let receipts = viewed[s.id] else { continue }
+      let remaining = s.waitingRequests.map(\.key).filter(receipts.contains)
+      viewed[s.id] = remaining.isEmpty ? nil : remaining
+    }
+    if viewed != viewedRequests {
+      viewedRequests = viewed
+      defaults.set(viewed, forKey: Self.viewedRequestsKey)
+    }
     updateVisibleSessions()
   }
 
@@ -545,6 +597,10 @@ enum Bridge {
     antigravity = frame.antigravity
   }
   func markViewed(_ session: Session) {
+    if session.state.waiting {
+      markAttentionViewed([session], includeOtherRequests: false)
+      return
+    }
     guard session.state == .done else { return }
     if archivedUnreadCount > 0 {
       do {
@@ -557,6 +613,21 @@ enum Bridge {
     completions.markViewed(session)
     saveCompletions()
     apply(observedSessions, excluding: [])
+  }
+
+  func markAttentionViewed(_ items: [Session], includeOtherRequests: Bool = true) {
+    // Match the snapshot the user acted on, even if another request arrived during navigation.
+    var viewed = viewedRequests
+    for session in items where session.state.waiting {
+      let requests = session.waitingRequests
+      let keys = requests.prefix(includeOtherRequests ? requests.count : 1).map(\.key)
+      let existing = viewed[session.id] ?? []
+      viewed[session.id] = existing + keys.filter { !existing.contains($0) }
+    }
+    guard viewed != viewedRequests else { return }
+    viewedRequests = viewed
+    defaults.set(viewed, forKey: Self.viewedRequestsKey)
+    updateVisibleSessions()
   }
 
   func markAllCompletedViewed() {

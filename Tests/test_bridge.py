@@ -65,6 +65,45 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.put("PostToolUse", "Read")["state"], "approval")
         self.assertEqual(self.put("UserPromptSubmit")["state"], "running")
 
+    def test_notice_before_permission_request_does_not_leave_a_second_wait(self):
+        self.put("Notification", notification_type="permission_prompt")
+        args = {"command": "test"}
+        request = self.put("PermissionRequest", "Bash", args, tool_use_id="call-1")
+        self.assertIn("test", request["detail"])
+        self.assertEqual(len(request["pendingRequests"]), 1)
+        self.assertEqual(self.put("PostToolUse", "Bash", args, tool_use_id="call-1")["state"], "running")
+
+    def test_permission_notice_with_id_resolves_only_on_matching_result(self):
+        self.put("Notification", notification_type="permission_prompt", tool_use_id="first")
+        self.assertEqual(self.put("PostToolUse", "Bash", tool_use_id="other")["state"], "approval")
+        self.assertEqual(self.put("PermissionDenied", "Bash", tool_use_id="first")["state"], "running")
+
+    def test_new_notification_is_distinct_from_polling_a_stale_notice(self):
+        with patch.object(b.time, "time", return_value=100):
+            first = self.put("Notification", notification_type="permission_prompt")
+        self.assertEqual(b.stored(self.db, 200)["Claude Code/one"]["since"], first["since"])
+        with patch.object(b.time, "time", return_value=300):
+            new = self.put("Notification", notification_type="permission_prompt")
+        self.assertEqual(new["since"], 300)
+        self.assertEqual(len(new["pendingRequests"]), 1)
+
+    def test_pending_requests_reported_in_order_without_exposing_tool_ids(self):
+        first = self.put("PermissionRequest", "Bash", tool_use_id="first")
+        args = {"questions": [{"question": "Continue?"}]}
+        second = self.put("PreToolUse", "AskUserQuestion", args, tool_use_id="second")
+        self.assertEqual(first["since"], second["since"])
+        remaining = self.put("PostToolUse", "Bash", tool_use_id="first")
+        self.assertEqual(second["pendingRequests"], first["pendingRequests"] + remaining["pendingRequests"])
+        self.assertEqual(remaining["pendingRequests"][0]["detail"], "Continue?")
+        self.assertNotIn("second", remaining["pendingRequests"][0]["requestID"])
+
+    def test_task_notifications_do_not_replace_user_titles_or_leak_from_storage(self):
+        notice = "<task-notification>\n<task-id>abc</task-id>\n</task-notification>"
+        self.assertEqual(b.user_prompt(notice), "")
+        b.record(self.db, "Claude Code", "one", "/work/demo", b.EMPTY,
+                 ("running", "work", ""), title=notice)
+        self.assertEqual(self.put("Notification", notification_type="permission_prompt")["title"], "demo")
+
     def test_hook_installer_preserves_existing_json_and_is_idempotent(self):
         path = b.hook_file("Claude Code")
         path.parent.mkdir()
@@ -279,6 +318,20 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(r["Codex/" + sid]["state"], "input")
         self.assertEqual(r["Codex/" + sid]["target"], b.route("codex", sid))
         self.assertEqual(r["Codex/" + sid]["title"], "First request")
+        first = r["Codex/" + sid]["pendingRequests"]
+        write_event("response_item", {
+            "type": "function_call", "name": "functions.request_user_input", "call_id": "q2",
+            "arguments": '{"questions":[{"question":"When?"}]}',
+        })
+        r = {}
+        b.desktop(r, time.time())
+        pending = r["Codex/" + sid]["pendingRequests"]
+        self.assertEqual([p["detail"] for p in pending], ["Which?", "When?"])
+        self.assertNotEqual(pending[0]["requestID"], pending[1]["requestID"])
+        write_event("response_item", {"type": "function_call_output", "call_id": "q2"})
+        r = {}
+        b.desktop(r, time.time())
+        self.assertEqual(r["Codex/" + sid]["pendingRequests"], first)
         write_event(
             "response_item",
             {

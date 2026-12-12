@@ -163,11 +163,16 @@ struct SessionList: View {
                 Text(bucket.title)
                 Text("\(rows.count)").monospacedDigit().foregroundStyle(secondary)
                 Spacer()
-                if bucket == .unread {
-                  Button(L10n.text("一键已读")) { store.markAllCompletedViewed() }
-                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium))
+                if bucket == .attention || bucket == .unread {
+                  Button(L10n.text("一键已读")) {
+                    if bucket == .attention { store.markAttentionViewed(rows) }
+                    else { store.markAllCompletedViewed() }
+                  }.buttonStyle(.plain).font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Palette.link)
-                    .help(L10n.text("将所有来源的已完成会话标记为已查看，清空未查看计数。"))
+                    .accessibilityLabel(bucket.title + " · " + L10n.text("一键已读"))
+                    .help(bucket == .attention
+                      ? L10n.text("仅收起当前列表中的待处理提醒，不会批准请求或提交回答。")
+                      : L10n.text("将所有来源的已完成会话标记为已查看，清空未查看计数。"))
                     .windowDragExcluded()
                 }
                 if bucket == .unknown {
@@ -202,7 +207,7 @@ struct SessionList: View {
                     }
                   }
                 }.contextMenu {
-                  if store.isCompletionUnread(session) {
+                  if session.state.waiting || store.isCompletionUnread(session) {
                     Button(L10n.text("标记已查看")) { store.markViewed(session) }
                   }
                   if session.state == .unknown {

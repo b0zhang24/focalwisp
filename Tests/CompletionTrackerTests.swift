@@ -6,6 +6,7 @@ struct CompletionTrackerTests {
     try testHistoryRetention()
     testPreferenceMigration()
     testBulkAcknowledgement()
+    try await testAttentionAcknowledgement()
     let domain = "focalwisp-tests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: domain)!
     defer { defaults.removePersistentDomain(forName: domain) }
@@ -99,6 +100,82 @@ struct CompletionTrackerTests {
     try await testAntigravityAcknowledgement()
     try await testColdStart()
     print("逐条确认、多任务计数、跳转失败、竞态和重启恢复回归通过")
+  }
+
+  @MainActor private static func testAttentionAcknowledgement() async throws {
+    let domain = "focalwisp-attention-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: domain)!
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let store = Store(defaults: defaults, now: 0)
+    let approval = session("claude", .approval, 1, kind: "cmux")
+    let question = session("question", .input, 2, kind: "warp")
+    let hiddenByFilter = session("other", .approval, 3)
+    let done = session("done", .done, 4)
+    let running = session("active", .running, 5)
+    let rows = [approval, question, hiddenByFilter, done, running]
+    func feed(_ store: Store, _ items: [Session]) {
+      store.accept(Feed(sessions: items, claude: true, codex: false, issues: []))
+    }
+    feed(store, rows)
+    store.selected = approval.id
+    do {
+      try await store.reveal(approval) { _ in throw TestFailure.navigation }
+      preconditionFailure("失败的跳转应向上传播")
+    } catch TestFailure.navigation {}
+    try await store.reveal(question) { _ in }
+    precondition(store.waiting == 3 && !store.hasViewedRequests)
+    try await store.reveal(approval) { _ in }
+    precondition(store.waiting == 2 && store.selected != approval.id && store.hasViewedRequests)
+    precondition(!store.sessions.contains(approval) && !store.menuBarSessions.contains(approval))
+    feed(store, [])
+    feed(store, rows)
+    precondition(store.waiting == 2)
+    store.restoreViewedRequests()
+    precondition(store.waiting == 3 && !store.hasViewedRequests)
+    store.markAttentionViewed([approval, question, done, running])
+    store.markAttentionViewed([approval, question])
+    precondition(store.waiting == 1 && store.sessions.contains(hiddenByFilter))
+    precondition(store.isCompletionUnread(done) && store.runningCount == 1 && store.activeCount == 2)
+
+    let restored = Store(defaults: defaults, now: 10)
+    feed(restored, [])
+    feed(restored, rows)
+    precondition(restored.waiting == 1 && restored.hasViewedRequests)
+    var refreshed = session(approval.id, .approval, 10, kind: "cmux")
+    refreshed.since = approval.since
+    feed(restored, [refreshed, question])
+    precondition(restored.waiting == 0, "普通活动刷新不能重置已查看提醒")
+    let input = session(approval.id, .input, approval.since)
+    feed(restored, [input])
+    precondition(restored.waiting == 1, "同一时间的其他提醒类型仍需显示")
+    restored.markViewed(input)
+    let next = session(approval.id, .approval, 11, kind: "cmux")
+    feed(restored, [next])
+    precondition(restored.waiting == 1)
+    let later = session(approval.id, .approval, 12, kind: "cmux")
+    try await restored.reveal(next) { _ in feed(restored, [later]) }
+    precondition(restored.waiting == 1 && restored.sessions.contains(later) && !restored.hasViewedRequests)
+    let finished = session(approval.id, .done, 13)
+    try await restored.reveal(later) { _ in feed(restored, [finished]) }
+    precondition(restored.isCompletionUnread(finished) && restored.waiting == 0)
+
+    var parallel = session("parallel", .approval, 14)
+    parallel.pendingRequests = [
+      WaitingRequest(state: .approval, detail: "", since: 14, requestID: "a"),
+      WaitingRequest(state: .input, detail: "Choose", since: 15, requestID: "b")
+    ]
+    feed(restored, [parallel])
+    restored.markViewed(parallel)
+    precondition(restored.waiting == 1 && restored.menuBarSessions.first?.detail == "Choose")
+    restored.markViewed(restored.menuBarSessions[0])
+    precondition(restored.waiting == 0)
+    restored.restoreViewedRequests()
+    restored.markAttentionViewed([parallel])
+    precondition(restored.waiting == 0)
+    parallel.pendingRequests?.append(WaitingRequest(state: .approval, detail: "New", since: 14, requestID: "c"))
+    feed(restored, [parallel])
+    precondition(restored.waiting == 1 && restored.menuBarSessions.first?.detail == "New")
+    print("待处理提醒逐条和批量已读、跳转、筛选、恢复、并发与重启回归通过")
   }
 
   @MainActor private static func testHistoryRetention() throws {
