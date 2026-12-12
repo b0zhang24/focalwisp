@@ -67,7 +67,7 @@ def user_prompt(value):
     if not isinstance(value, str):
         return ""
     text = value.strip()
-    if text.startswith(("<hook_prompt", "# AGENTS.md instructions")):
+    if text.startswith(("<hook_prompt", "<task-notification>", "# AGENTS.md instructions")):
         return ""
     if text.startswith("<send_user_message_question_reply>"):
         try:
@@ -244,10 +244,13 @@ def event_spec(name, p):
             "elicitation_complete": "resolve",
         }
         if typ in mapping:
+            notice = "notice/input"
+            if typ == "permission_prompt":
+                notice = key if isinstance(call_id, str) and call_id else "notice/approval"
             return (
                 mapping[typ],
                 clean(p.get("message")) or NAMES.get(mapping[typ], "已收到回答"),
-                "notice/" + ("approval" if typ == "permission_prompt" else "input"),
+                notice,
             )
     if name in ("PostToolUse", "PostToolUseFailure", "PermissionDenied"):
         return (
@@ -279,8 +282,10 @@ def record(db, agent, sid, cwd, target, spec, stamp=None, title="", preserve_tar
             return
         pending = json.loads(old["pending"]) if old else {}
         if action in ("approval", "input"):
-            if key.startswith("notice/") and any(x[0] == action for x in pending.values()):
+            # A generic notice is a fallback, not a second request for the same prompt.
+            if key.startswith("notice/") and any(k != key and v[0] == action for k, v in pending.items()):
                 return
+            pending.pop("notice/" + action, None)
             _, _, call_id = key.partition("/id/")
             if call_id:
                 key = next((k for k in pending if k.endswith("/id/" + call_id)), key)
@@ -302,6 +307,7 @@ def record(db, agent, sid, cwd, target, spec, stamp=None, title="", preserve_tar
                 # Missing IDs can be matched only when exactly one compatible request remains.
                 if len(candidates) == 1:
                     removed = pending.pop(candidates[0])
+                    pending.pop("notice/" + removed[0], None)
             if not removed and (agent in agent_hooks.EVENTS or agent in agent_hooks.EXTENSIONS):
                 return
             if old and old["state"] in ("closed", "done") and not removed:
@@ -692,6 +698,11 @@ def item(ident, agent, project, title, state, detail, target, updated, since, hi
     )
 
 
+def waiting_request(key, state, detail, since):
+    return dict(state=state, detail=detail, since=since,
+                requestID=hashlib.sha256(str(key).encode()).hexdigest()[:20])
+
+
 def stored(db, now):
     pending_rows = db.execute(
         """SELECT * FROM sessions WHERE state IN ('input','approval') OR
@@ -712,11 +723,14 @@ def stored(db, now):
                 (r["id"],),
             )
         ]
-        result[r["id"]] = item(
+        title = r["title"] or ""
+        if title.startswith("<task-notification>"):
+            title = ""
+        session = item(
             r["id"],
             r["agent"],
             r["project"],
-            r["title"] or Path(r["project"]).name or r["agent"],
+            title or Path(r["project"]).name or r["agent"],
             r["state"],
             r["detail"],
             json.loads(r["target"]),
@@ -724,6 +738,14 @@ def stored(db, now):
             r["since"],
             history,
         )
+        if r["state"] in ("approval", "input"):
+            pending = json.loads(r["pending"] or "{}")
+            if pending:
+                session["pendingRequests"] = [
+                    waiting_request(key, *request)
+                    for key, request in sorted(pending.items(), key=lambda pair: pair[1][2])
+                ]
+        result[r["id"]] = session
     return result
 
 
@@ -849,6 +871,10 @@ def transcript(path, size, modified):
     return transcript_reader(path).read(path)
 
 
+def pending_questions(reader):
+    return [waiting_request(key, "input", *question) for key, question in reader.pending.items()]
+
+
 def desktop(result, now):
     files = sorted(
         CODEX.glob("state_*.sqlite"),
@@ -886,12 +912,15 @@ def desktop(result, now):
             continue
         status, detail, since, history = "unknown", "近期本地对话", updated, []
         latest_prompt = ""
+        pending = []
         if path:
             try:
                 log = Path(path)
                 info = log.stat()
                 status, detail, since, history = transcript(path, info.st_size, info.st_mtime)
-                latest_prompt = transcript_reader(path).title
+                reader = transcript_reader(path)
+                latest_prompt = reader.title
+                pending = pending_questions(reader)
                 updated = max(updated, info.st_mtime)
             except OSError:
                 pass
@@ -901,6 +930,7 @@ def desktop(result, now):
             continue
         if old and (old["updated"] >= since or status == "unknown"):
             status, detail, since = old["state"], old["detail"], old["since"]
+            pending = old.get("pendingRequests")
         if old:
             history = sorted(old["history"] + history, key=lambda e: e["stamp"], reverse=True)[:14]
             updated = max(updated, old["updated"])
@@ -918,6 +948,8 @@ def desktop(result, now):
             since,
             history,
         )
+        if pending:
+            result[ident]["pendingRequests"] = pending
 
 
 def oversized_antigravity_prompt(prefix):
@@ -1245,12 +1277,14 @@ def antigravity_desktop(result, now):
         )
         updated = info["db_mod"]
         tpath = info["transcript"]
+        pending = []
         if tpath:
             try:
                 tstat = Path(tpath).stat()
                 reader = antigravity_transcript_reader(tpath)
                 t_status, t_detail, t_since, history = reader.read(tpath)
                 latest_prompt = reader.title
+                pending = pending_questions(reader)
                 updated = max(updated, tstat.st_mtime)
             except OSError:
                 pass
@@ -1283,6 +1317,7 @@ def antigravity_desktop(result, now):
                 db_state == "running" and info["db_mod"] > old["updated"] + 1
             ):
                 status, detail, since = old["state"], old["detail"], old["since"]
+                pending = old.get("pendingRequests")
             history = sorted(old["history"] + history, key=lambda e: e["stamp"], reverse=True)[:14]
             updated = max(updated, old["updated"])
         if status == "running" and now - updated > 1800:
@@ -1307,6 +1342,8 @@ def antigravity_desktop(result, now):
             since,
             history,
         )
+        if status in ("approval", "input") and pending:
+            result[ident]["pendingRequests"] = pending
     return {"Antigravity/" + sid for sid in subagents}
 
 

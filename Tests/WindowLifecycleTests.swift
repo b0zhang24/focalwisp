@@ -527,6 +527,20 @@ struct WindowLifecycleTests {
     precondition(!controller.menuPanel.isVisible && controller.quick.isVisible)
     precondition(controller.quick.frame == savedQuickFrame && controller.quickSize == savedQuickSize)
     checkQuickDragRegions()
+    func clickQuickButton(at center: CGPoint) {
+      let overlay = dragArea(in: controller.quick.contentView!)!
+      precondition(!overlay.canDrag(at: center))
+      let point = controller.quick.convertPoint(toScreen: overlay.convert(center, to: nil))
+      panelMouse(.leftMouseDown, point)
+      panelMouse(.leftMouseUp, point)
+    }
+    clickQuickButton(at: CGPoint(x: preferred.width - 64, y: 109))
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    precondition(store.waiting == 0 && store.unreadCompletions == unreadBeforeMenu && store.runningCount == 1)
+    capturePreview(controller.quick, name: "quick-attention-read")
+    clickQuickButton(at: CGPoint(x: preferred.width - 108, y: preferred.height - 22))
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    precondition(store.waiting == 2)
     controller.handleClickOutside(window: nil)
     try? await Task.sleep(nanoseconds: 250_000_000)
     precondition(!controller.quickPresented && !controller.quick.isVisible,

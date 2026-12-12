@@ -154,7 +154,7 @@ struct SessionRow: View {
         }
         Text(session.localizedTitle).lineLimit(2).font(.system(size: 14))
           .frame(maxWidth: .infinity, alignment: .leading)
-        if preview && session.state.waiting {
+        if preview && session.state.waiting && !session.detail.isEmpty {
           Text(session.localizedDetail).lineLimit(1).font(.system(size: 12)).foregroundStyle(secondary)
         }
         HStack(spacing: 8) {
@@ -315,7 +315,12 @@ struct QuickPanel: View {
       }
       Rectangle().fill(dividerColor).frame(height: 1)
       VStack(spacing: 10) {
-        if store.sessions.isEmpty && store.archivedCount(.init(agent: selectedAgent)) == 0 {
+        if store.sessions.isEmpty && store.hasViewedRequests && store.archivedUnreadCount == 0 {
+          Spacer(minLength: 0)
+          Empty(symbol: "checkmark.circle", title: L10n.text("暂时没有待关注的会话"),
+                bodyText: L10n.text("有新的审批或提问时，会再次提醒你。"))
+          Spacer(minLength: 0)
+        } else if store.sessions.isEmpty && store.archivedCount(.init(agent: selectedAgent)) == 0 {
           Spacer(minLength: 0)
           Empty(
             symbol: "dot.radiowaves.left.and.right",
@@ -346,6 +351,11 @@ struct QuickPanel: View {
             .windowDragExcluded()
         }
         Spacer()
+        if store.hasViewedRequests {
+          Button(L10n.text("恢复待处理提醒")) { store.restoreViewedRequests() }
+            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.link)
+            .windowDragExcluded()
+        }
         Button(L10n.text("管理连接"), action: connect).buttonStyle(.plain)
           .font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.link)
           .windowDragExcluded()
@@ -559,6 +569,11 @@ struct Dashboard: View {
           }.padding(9).background(Palette.text.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
             .frame(maxWidth: .infinity)
             .windowDragExcluded()
+          if store.hasViewedRequests {
+            Button(L10n.text("恢复待处理提醒")) { store.restoreViewedRequests() }
+              .buttonStyle(.plain).foregroundStyle(Palette.link)
+              .windowDragExcluded()
+          }
           Menu {
             Button(L10n.text("全部来源")) { agent = nil }
             ForEach(agents, id: \.self) { name in Button(name) { agent = name } }
@@ -593,6 +608,11 @@ struct Dashboard: View {
                     store.selected = session.id
                     showsDetails = true
                   }, jump: jump)
+              } else if store.sessions.isEmpty && store.hasViewedRequests && store.archivedUnreadCount == 0 {
+                Spacer()
+                Empty(symbol: "checkmark.circle", title: L10n.text("暂时没有待关注的会话"),
+                      bodyText: L10n.text("有新的审批或提问时，会再次提醒你。"))
+                Spacer()
               } else {
                 Spacer()
                 Empty(

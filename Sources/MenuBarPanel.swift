@@ -85,6 +85,11 @@ struct MenuBarPanel: View {
                           in: RoundedRectangle(cornerRadius: 12, style: .continuous))
               .contentShape(RoundedRectangle(cornerRadius: 12))
             }.buttonStyle(.plain)
+              .contextMenu {
+                if session.state.waiting || store.isCompletionUnread(session) {
+                  Button(L10n.text("标记已查看")) { store.markViewed(session) }
+                }
+              }
               .help([session.project, session.localizedTitle,
                      session.state.displayLabel(unread: store.isCompletionUnread(session)), session.target.button]
                 .filter { !$0.isEmpty }.joined(separator: "\n"))
