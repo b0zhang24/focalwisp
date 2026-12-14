@@ -260,6 +260,7 @@ struct QuickPanelBorder: View {
 struct QuickPanel: View {
   @ObservedObject var store: Store
   @ObservedObject var windowState: WindowState
+  let version: String
   let close, expand, connect, settings: () -> Void
   let jump: (Session) -> Void
   var moved: (CGRect) -> Void = { _ in }
@@ -278,6 +279,12 @@ struct QuickPanel: View {
         HStack(spacing: 8) {
           FocalWispMark().frame(width: 25, height: 25)
           FocalWispWordmark()
+          if !version.isEmpty {
+            Text("v\(version)")
+              .font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit()
+              .foregroundStyle(secondary).lineLimit(1).minimumScaleFactor(0.8)
+              .accessibilityLabel(L10n.format("当前版本 %@", version))
+          }
           Spacer(minLength: 0)
         }.frame(height: 28)
         IconButton(icon: "gearshape", label: L10n.text("设置"), action: settings)
@@ -436,7 +443,8 @@ struct SettingsView: View {
   static var height: CGFloat { LiquidGlassSupport.available ? 650 : 580 }
   @ObservedObject var state: WindowState
   @ObservedObject var updates: UpdateChecker
-  let download: (ReleaseDownload) -> Void
+  let install: (ReleaseDownload) -> Void
+  let cancel: () -> Void
   let apply: () -> Void
 
   var body: some View {
@@ -482,20 +490,39 @@ struct SettingsView: View {
       }
       Section {
         Toggle(L10n.text("自动检查更新"), isOn: $updates.automatic).toggleStyle(.switch)
-        HStack {
-          Text(L10n.format("当前版本 %@", updates.installed))
-          Spacer()
-          Button(L10n.text("检查更新")) { updates.check(manual: true) }
-            .disabled(updates.status == .checking)
-        }
-        switch updates.status {
-        case .idle: EmptyView()
-        case .checking: Text(L10n.text("正在检查更新…"))
-        case .current: Text(L10n.text("已是最新正式版。"))
-        case .noRelease: Text(L10n.text("暂未找到可下载的公开正式版。"))
-        case .failed: Text(L10n.text("更新检查失败，请稍后重试。"))
-        case .available(let update):
-          Button(L10n.format("下载 FocalWisp %@", update.version)) { download(update) }
+        if let stage = updates.installation {
+          HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            switch stage {
+            case .downloading:
+              Text(L10n.text("Downloading update…"))
+              Spacer()
+              Button(L10n.text("Cancel"), action: cancel)
+            case .verifying: Text(L10n.text("Verifying update…"))
+            case .restarting: Text(L10n.text("Restarting FocalWisp…"))
+            }
+          }
+        } else {
+          HStack {
+            switch updates.status {
+            case .idle, .available: Text(L10n.format("当前版本 %@", updates.installed))
+            case .checking: Text(L10n.text("正在检查更新…"))
+            case .current: Text(L10n.format("Version %@ is up to date.", updates.installed))
+            case .noRelease: Text(L10n.text("暂未找到可下载的公开正式版。"))
+            case .failed: Text(L10n.text("更新检查失败，请稍后重试。"))
+            }
+            Spacer()
+            if case .available(let update) = updates.status {
+              Button(L10n.format("Update to %@ and Restart", update.version)) { install(update) }
+                .buttonStyle(.borderedProminent)
+              Button { updates.check(manual: true) } label: {
+                Image(systemName: "arrow.clockwise")
+              }.help(L10n.text("检查更新")).accessibilityLabel(L10n.text("检查更新"))
+            } else {
+              Button(L10n.text("检查更新")) { updates.check(manual: true) }
+                .disabled(updates.status == .checking)
+            }
+          }
         }
       } header: {
         Text(L10n.text("软件更新"))

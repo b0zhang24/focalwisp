@@ -48,11 +48,15 @@ struct WindowLifecycleTests {
 
   @MainActor static func checkUpdatePrompt(_ controller: Controller) async {
     let update = ReleaseDownload(tag: "v0.2.0", newerThan: "0.1.4")!
-    var opened: [URL] = []
-    let original = controller.openUpdateURL
-    controller.openUpdateURL = { opened.append($0); return true }
+    var installs: [ReleaseDownload] = []
+    let original = controller.prepareUpdate
+    controller.prepareUpdate = { checker, release in
+      precondition(checker.installation == .downloading)
+      installs.append(release)
+      throw CancellationError()
+    }
     defer {
-      controller.openUpdateURL = original
+      controller.prepareUpdate = original
       controller.settings.close()
     }
     controller.openSettings()
@@ -69,11 +73,12 @@ struct WindowLifecycleTests {
         try? await Task.sleep(nanoseconds: 20_000_000)
       }
       if response == .alertFirstButtonReturn {
-        for _ in 0..<100 where opened.isEmpty { try? await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<100 where installs.isEmpty { try? await Task.sleep(nanoseconds: 20_000_000) }
       }
-      precondition(opened == (response == .alertFirstButtonReturn ? [update.url] : []))
+      precondition(installs == (response == .alertFirstButtonReturn ? [update] : []))
     }
-    print("Update prompt opens the official DMG only for Download Update")
+    precondition(controller.updates.installation == nil && controller.settings.attachedSheet == nil)
+    print("Only Update and Restart starts installation, and cancellation restores Settings")
   }
 
   @MainActor static func checkSettingsAboveDashboard(_ controller: Controller) async {
@@ -99,6 +104,8 @@ struct WindowLifecycleTests {
   @MainActor static func runTests() async {
     let domain = Bundle.main.bundleIdentifier!
     UserDefaults.standard.removePersistentDomain(forName: domain)
+    UserDefaults.standard.set(false, forKey: "automaticallyCheckUpdates")
+    UserDefaults.standard.set("0.2.0", forKey: "availableReleaseTag")
     defer { UserDefaults.standard.removePersistentDomain(forName: domain) }
     let app = NSApplication.shared
     await checkPythonDependencyRecovery()
@@ -444,6 +451,13 @@ struct WindowLifecycleTests {
       } catch { print("UI preview unavailable: " + error.localizedDescription) }
     }
     capturePreview(controller.settings, name: "settings")
+    controller.updates.installation = .downloading
+    precondition(controller.applicationShouldTerminate(NSApp) == .terminateNow)
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    capturePreview(controller.settings, name: "settings-downloading")
+    controller.updates.installation = .restarting
+    precondition(controller.applicationShouldTerminate(NSApp) == .terminateCancel)
+    controller.updates.installation = nil
     controller.settings.close()
     for session in store.sessions { store.markViewed(session) }
     let stamp = Date().timeIntervalSince1970
@@ -527,6 +541,11 @@ struct WindowLifecycleTests {
     precondition(!controller.menuPanel.isVisible && controller.quick.isVisible)
     precondition(controller.quick.frame == savedQuickFrame && controller.quickSize == savedQuickSize)
     checkQuickDragRegions()
+    controller.quick.setContentSize(NSSize(width: 340, height: preferred.height))
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    capturePreview(controller.quick, name: "quick-narrow")
+    controller.quick.setContentSize(preferred)
+    try? await Task.sleep(nanoseconds: 150_000_000)
     func clickQuickButton(at center: CGPoint) {
       let overlay = dragArea(in: controller.quick.contentView!)!
       precondition(!overlay.canDrag(at: center))

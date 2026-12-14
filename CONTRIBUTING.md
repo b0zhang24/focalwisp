@@ -37,6 +37,7 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Localizati
 # Live window lifecycle & frosted fallback verification
 ./scripts/test-windows.sh
 FOCALWISP_DISABLE_LIQUID_GLASS=1 ./scripts/test-windows.sh
+./scripts/test-updates.sh
 ./scripts/build.sh
 ```
 

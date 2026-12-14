@@ -27,7 +27,26 @@ struct ReleaseDownload: Equatable {
   }
 }
 
+struct UpdateAsset {
+  let release: ReleaseDownload
+  let size: Int64
+  let sha256: String
+
+  init?(release: ReleaseDownload, size: Int64?, digest: String?) {
+    guard let size, (1...100 * 1024 * 1024).contains(size),
+          let digest, digest.hasPrefix("sha256:") else { return nil }
+    let hash = digest.dropFirst(7)
+    guard hash.utf8.count == 64, hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+    else { return nil }
+    self.release = release
+    self.size = size
+    sha256 = String(hash)
+  }
+}
+
 @MainActor final class UpdateChecker: ObservableObject {
+  enum Installation { case downloading, verifying, restarting }
+
   enum Status: Equatable {
     case idle, checking, current, noRelease, failed
     case available(ReleaseDownload)
@@ -36,15 +55,25 @@ struct ReleaseDownload: Equatable {
   private struct Release: Decodable {
     struct Asset: Decodable {
       let name, state, browser_download_url: String
+      let size: Int64?
+      let digest: String?
     }
     let tag_name: String
     let draft, prerelease: Bool
     let assets: [Asset]
+
+    func asset(for download: ReleaseDownload) -> Asset? {
+      assets.first {
+        $0.state == "uploaded" && $0.name == download.url.lastPathComponent &&
+          $0.browser_download_url == download.url.absoluteString
+      }
+    }
   }
 
   private static let endpoint = URL(string: "https://api.github.com/repos/b0zhang24/focalwisp/releases/latest")!
   private static let day: TimeInterval = 24 * 3600
   let installed: String
+  @Published var installation: Installation?
   @Published private(set) var status: Status = .idle
   @Published var automatic: Bool {
     didSet {
@@ -65,6 +94,7 @@ struct ReleaseDownload: Equatable {
   private let session: URLSession
   private var timer: Timer?
   private var request: Task<Void, Never>?
+  private var lastRelease: Release?
   private var manualRequest = false
   private var started = false
 
@@ -109,7 +139,33 @@ struct ReleaseDownload: Equatable {
     timer?.tolerance = 60
   }
 
+  private static func fetchRelease(using session: URLSession) async throws -> Release? {
+    var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData)
+    request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+    request.setValue("FocalWisp", forHTTPHeaderField: "User-Agent")
+    let (data, response) = try await session.data(for: request)
+    guard let http = response as? HTTPURLResponse, http.url == endpoint else { throw URLError(.badServerResponse) }
+    if http.statusCode == 404 { return nil }
+    guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
+    let release = try JSONDecoder().decode(Release.self, from: data)
+    guard !release.draft, !release.prerelease else { return nil }
+    return release
+  }
+
+  func asset(for download: ReleaseDownload) async throws -> UpdateAsset {
+    // Only the tag is persisted, so the digest must be fetched again after a restart.
+    let release: Release?
+    if let lastRelease { release = lastRelease }
+    else { release = try await Self.fetchRelease(using: session) }
+    guard let release, ReleaseDownload(tag: release.tag_name, newerThan: installed) == download,
+          let asset = release.asset(for: download),
+          let verified = UpdateAsset(release: download, size: asset.size, digest: asset.digest)
+    else { throw URLError(.cannotParseResponse) }
+    return verified
+  }
+
   func check(manual: Bool = false) {
+    guard installation == nil else { return }
     if !manual {
       guard started, automatic else { return }
       if let next = defaults.object(forKey: "nextReleaseCheck") as? Date,
@@ -122,42 +178,32 @@ struct ReleaseDownload: Equatable {
     }
     manualRequest = manual
     status = .checking
-    var urlRequest = URLRequest(url: Self.endpoint)
-    urlRequest.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-    urlRequest.setValue("FocalWisp", forHTTPHeaderField: "User-Agent")
     request = Task { [weak self, session, installed] in
       guard !Task.isCancelled else { return }
       let outcome: Status
-      var availableTag: String?
+      var available: Release?
       do {
-        let (data, response) = try await session.data(for: urlRequest)
-        switch (response as? HTTPURLResponse)?.statusCode {
-        case 404: outcome = .noRelease
-        case 200:
-          let release = try JSONDecoder().decode(Release.self, from: data)
+        if let release = try await Self.fetchRelease(using: session) {
           let tag = release.tag_name
           let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-          if release.draft || release.prerelease || ReleaseDownload.components(version) == nil {
+          if ReleaseDownload.components(version) == nil {
             outcome = .noRelease
           } else if let download = ReleaseDownload(tag: tag, newerThan: installed) {
-            let ready = release.assets.contains {
-              $0.state == "uploaded" && $0.name == download.url.lastPathComponent &&
-                $0.browser_download_url == download.url.absoluteString
-            }
+            let ready = release.asset(for: download) != nil
             outcome = ready ? .available(download) : .noRelease
-            if ready { availableTag = tag }
+            if ready { available = release }
           } else { outcome = .current }
-        default: outcome = .failed
-        }
+        } else { outcome = .noRelease }
       } catch { outcome = .failed }
       guard !Task.isCancelled, let self else { return }
       self.request = nil
       let wasManual = self.manualRequest
       self.manualRequest = false
+      self.lastRelease = available
       self.status = outcome
       let retry = outcome == .failed || outcome == .noRelease
       self.defaults.set(Date().addingTimeInterval(retry ? 3600 : Self.day), forKey: "nextReleaseCheck")
-      if outcome != .failed { self.defaults.set(availableTag, forKey: "availableReleaseTag") }
+      if outcome != .failed { self.defaults.set(available?.tag_name, forKey: "availableReleaseTag") }
       if case .available(let download) = outcome, let offer = self.offer,
          wasManual || (self.automatic && self.defaults.string(forKey: "lastOfferedVersion") != download.version) {
         self.defaults.set(download.version, forKey: "lastOfferedVersion")

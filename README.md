@@ -105,7 +105,9 @@ Open the DMG, drag `FocalWisp.app` into **Applications**, and launch it from the
 
 ### Software updates
 
-FocalWisp checks the project's public GitHub Releases on launch and then daily. When a newer stable version has a Universal 2 DMG, **Download Update** opens the installer download in your default browser. Open the DMG and drag FocalWisp into Applications. Choosing **Later** keeps the download available in **Settings → Software Updates**, where you can also check manually or turn off automatic checks. For the first upgrade from a build without the checker, install a build with this feature manually.
+The version beside **FocalWisp** in Quick Overview is the running version. FocalWisp checks GitHub Releases on launch and then daily. Choose **Update and Restart** to download and verify the Universal 2 DMG, replace the app at its current path, and restart. You can cancel during download. Choose **Later** to install from **Settings → Software Updates**, where you can also check manually or disable automatic checks.
+
+If the new version fails to launch, FocalWisp tries to restore the previous app. For read-only locations or a build without in-place updates (including 0.1.8), install the new version manually once in a writable Applications folder. Keep the same app path to preserve hook connections.
 
 ### Uninstalling & Removing Hooks
 
