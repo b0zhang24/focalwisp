@@ -165,7 +165,13 @@ struct MainView: View {
 @MainActor final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
   let store = Store()
   let updates = UpdateChecker()
-  var openUpdateURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+  private var installation: Task<Void, Never>?
+  var prepareUpdate: @MainActor (UpdateChecker, ReleaseDownload) async throws -> PreparedUpdate = { checker, release in
+    let asset = try await checker.asset(for: release)
+    return try await UpdateInstaller.prepare(asset, installed: checker.installed) {
+      checker.installation = .verifying
+    }
+  }
   let orbMotion = OrbMotion()
   let quickMotion = QuickMotion()
   var quickPresented = false
@@ -224,7 +230,8 @@ struct MainView: View {
         content: LiquidPanel(
           motion: quickMotion,
           content: QuickPanel(
-            store: store, windowState: windowState, close: { self.collapse() }, expand: { self.openDashboard() },
+            store: store, windowState: windowState, version: updates.installed,
+            close: { self.collapse() }, expand: { self.openDashboard() },
             connect: { self.openDashboard(connections: true) }, settings: { self.openSettings() },
             jump: { self.jump($0) }, moved: { self.placeQuick($0) }))))
     dashboard = DashboardWindow(
@@ -257,7 +264,8 @@ struct MainView: View {
     settings.delegate = self
     settings.contentView = NSHostingView(
       rootView: LanguageRoot(
-        content: SettingsView(state: windowState, updates: updates, download: { [weak self] in self?.downloadUpdate($0) },
+        content: SettingsView(state: windowState, updates: updates, install: { [weak self] in self?.installUpdate($0) },
+                              cancel: { [weak self] in self?.installation?.cancel() },
                               apply: { self.applyPreferences() })))
     menuPanel = panel(Self.menuPanelSize, nonactivating: true)
     menuPanel.isMovable = false
@@ -304,28 +312,71 @@ struct MainView: View {
   private func offerUpdate(_ update: ReleaseDownload) {
     let alert = NSAlert()
     alert.messageText = L10n.format("FocalWisp %@ 可供更新", update.version)
-    alert.informativeText = L10n.format("当前版本为 %@。下载后，打开 DMG 并将 FocalWisp 拖入“应用程序”。", updates.installed)
-    alert.addButton(withTitle: L10n.text("下载更新"))
+    alert.informativeText = L10n.format("FocalWisp will update from %@ and restart automatically.", updates.installed)
+    alert.addButton(withTitle: L10n.text("Update and Restart"))
     alert.addButton(withTitle: L10n.text("稍后")).keyEquivalent = "\u{1b}"
     let windows = [settings, dashboard].compactMap { $0 }.filter {
       $0.isVisible && !$0.isMiniaturized && $0.attachedSheet == nil
     }
     if let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first {
       alert.beginSheetModal(for: window) { [weak self] response in
-        if response == .alertFirstButtonReturn { self?.downloadUpdate(update) }
+        if response == .alertFirstButtonReturn { self?.installUpdate(update) }
       }
     } else {
       NSApp.activate(ignoringOtherApps: true)
-      if alert.runModal() == .alertFirstButtonReturn { downloadUpdate(update) }
+      if alert.runModal() == .alertFirstButtonReturn { installUpdate(update) }
     }
   }
 
-  private func downloadUpdate(_ update: ReleaseDownload) {
-    guard !openUpdateURL(update.url) else { return }
+  private func installUpdate(_ update: ReleaseDownload) {
+    guard installation == nil, updates.status != .checking else { return }
+    updates.installation = .downloading
+    openSettings()
+    installation = Task {
+      defer {
+        installation = nil
+        updates.installation = nil
+      }
+      do {
+        let prepared = try await prepareUpdate(updates, update)
+        updates.installation = .restarting
+        try await prepared.install(relaunch: PreparedUpdate.relaunch)
+        updates.installation = nil
+        NSApp.terminate(nil)
+      } catch is CancellationError {
+        return
+      } catch {
+        if !Task.isCancelled { showUpdateError(error, update: update) }
+      }
+    }
+  }
+
+  private func showUpdateError(_ error: Error, update: ReleaseDownload) {
+    openSettings()
     let alert = NSAlert()
-    alert.messageText = L10n.text("无法打开下载链接")
-    alert.informativeText = update.url.absoluteString
-    alert.runModal()
+    alert.messageText = L10n.text("Update failed")
+    var manual = true
+    switch error {
+    case UpdateError.location:
+      alert.informativeText = L10n.text("FocalWisp cannot be replaced here. Install it in a writable Applications folder.")
+    case UpdateError.invalidPackage:
+      manual = false
+      alert.informativeText = L10n.text("The update could not be verified. Check for updates again later.")
+    case let failure as URLError where failure.code == .cannotParseResponse:
+      manual = false
+      alert.informativeText = L10n.text("The release has changed or is missing verification data. Check for updates again.")
+    case UpdateError.launch:
+      alert.informativeText = L10n.text("The new version could not start. The previous version was restored.")
+    case UpdateError.recovery(let backup):
+      alert.informativeText = L10n.format("The previous version is available at %@.", backup.path)
+    default:
+      alert.informativeText = L10n.text("Could not download the update. Try again or download the installer manually.")
+    }
+    alert.addButton(withTitle: L10n.text("确定"))
+    if manual { alert.addButton(withTitle: L10n.text("Download Manually")) }
+    alert.beginSheetModal(for: settings) { response in
+      if response == .alertSecondButtonReturn { NSWorkspace.shared.open(update.url) }
+    }
   }
 
   func configureMenu() {
@@ -795,7 +846,14 @@ struct MainView: View {
   func problem(_ message: String) -> NSError {
     NSError(domain: "FocalWisp", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
   }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    switch updates.installation {
+    case .verifying, .restarting: return .terminateCancel
+    default: return .terminateNow
+    }
+  }
   func applicationWillTerminate(_ notification: Notification) {
+    installation?.cancel()
     updates.stop()
     quickTransition?.cancel()
     store.stop()

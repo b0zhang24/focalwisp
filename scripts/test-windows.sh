@@ -24,6 +24,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
+/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" "$app/Contents/Info.plist"
 sed '/^MainActor.assumeIsolated/,$d' Sources/main.swift > "$test_dir/Controller.swift"
 source scripts/swift-options.sh "$test_dir/cache"
 xcrun swiftc "${focalwisp_swift_options[@]}" -target "$(uname -m)-apple-macos$focalwisp_minimum" \

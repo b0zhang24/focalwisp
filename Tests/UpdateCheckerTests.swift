@@ -31,12 +31,15 @@ private final class ReleaseProtocol: URLProtocol {
 }
 
 @main struct UpdateCheckerTests {
+  private static let digest = "sha256:" + String(repeating: "ab", count: 32)
   private static func release(_ tag: String, draft: Bool = false, preview: Bool = false, assetState: String = "uploaded",
-                              assetName: String? = nil, url: String? = nil, noAsset: Bool = false) throws -> Data {
+                              assetName: String? = nil, url: String? = nil, noAsset: Bool = false,
+                              digest: String? = digest) throws -> Data {
     let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
     let name = assetName ?? "FocalWisp-\(version)-universal.dmg"
-    let asset = ["name": name, "state": assetState, "browser_download_url":
-                  url ?? "https://github.com/b0zhang24/focalwisp/releases/download/\(tag)/\(name)"]
+    var asset: [String: Any] = ["name": name, "state": assetState, "size": 2000, "browser_download_url":
+                                 url ?? "https://github.com/b0zhang24/focalwisp/releases/download/\(tag)/\(name)"]
+    asset["digest"] = digest
     return try JSONSerialization.data(withJSONObject: ["tag_name": tag, "draft": draft, "prerelease": preview,
                                                       "assets": noAsset ? [] : [asset]] as [String: Any])
   }
@@ -71,6 +74,14 @@ private final class ReleaseProtocol: URLProtocol {
     checker.check()
     try await settled(checker)
     precondition(checker.status == .available(expected) && offers == [expected] && ReleaseProtocol.count == 1)
+    let asset = try await checker.asset(for: expected)
+    precondition(asset.size == 2000 && "sha256:" + asset.sha256 == digest)
+    for hash in [nil, "sha256:", "sha512:" + asset.sha256, "sha256:" + String(repeating: "z", count: 64)] {
+      precondition(UpdateAsset(release: expected, size: 2000, digest: hash) == nil)
+    }
+    for size: Int64? in [nil, -1, 0, 101 * 1024 * 1024] {
+      precondition(UpdateAsset(release: expected, size: size, digest: digest) == nil)
+    }
     precondition(expected.url.absoluteString.hasSuffix("/v0.1.10/FocalWisp-0.1.10-universal.dmg"))
     let restored = UpdateChecker(installed: "0.1.4", defaults: defaults, session: session)
     restored.offer = { _ in preconditionFailure("The same version prompted twice") }
@@ -81,6 +92,22 @@ private final class ReleaseProtocol: URLProtocol {
     try await settled(restored)
     precondition(restored.status == .available(expected) && ReleaseProtocol.count == 2)
     restored.stop()
+    let cached = UpdateChecker(installed: "0.1.4", defaults: defaults, session: session)
+    for payload in [try release(tag, digest: nil), try release("0.1.11"), try release(tag, draft: true),
+                    try release(tag, url: "https://example.org/bad.dmg")] {
+      ReleaseProtocol.respond(.http(200, payload))
+      do {
+        _ = try await cached.asset(for: expected)
+        preconditionFailure("A cached tag cannot authorize a missing, changed or invalid asset")
+      } catch {}
+    }
+    ReleaseProtocol.respond(.http(200, try release(tag)))
+    let revalidated = try await cached.asset(for: expected)
+    precondition(revalidated.sha256 == asset.sha256)
+    cached.installation = .downloading
+    let count = ReleaseProtocol.count
+    cached.check(manual: true)
+    precondition(cached.status == .available(expected) && ReleaseProtocol.count == count)
 
     func check(_ reply: ReleaseProtocol.Reply, _ status: UpdateChecker.Status) async throws {
       ReleaseProtocol.respond(reply)
